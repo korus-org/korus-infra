@@ -1,6 +1,6 @@
 name: "♻️ 리팩토링"
 description: "동작은 그대로 두고 코드 구조나 품질을 개선합니다."
-title: "[Refactor] "
+title: "refactor: "
 labels: ["refactor"]
 body:
   - type: textarea
