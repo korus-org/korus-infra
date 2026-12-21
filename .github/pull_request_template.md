@@ -1,14 +1,11 @@
 <!--
-PR 제목은 squash merge 시 그대로 main의 커밋 메시지가 됩니다.
-형식: <type>: <요약>
-  예) feat: 챗봇 질의 API 추가
-      fix: CORS 허용 도메인 누락 수정
-type: feat | fix | refactor | docs | chore | ci | test
+브랜치와 제목 규칙은 저장소 루트의 CONTRIBUTING.md를 참고해 주세요.
+제목 예시: feat: 챗봇 질의 API 추가
 -->
 
 ## 🔗 관련 이슈
-<!-- 머지되면 이슈가 자동으로 닫힙니다. 다른 레포 이슈는 Closes owner/repo#번호 -->
-Closes #
+<!-- `main`에 병합할 때 이슈를 닫으려면 `Closes #12`를 적어 주세요. -->
+-
 
 ## 📝 작업 내용
 <!-- 무엇을, 왜 바꿨는지 -->
