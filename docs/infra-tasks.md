@@ -58,7 +58,7 @@ flowchart TD
 | 코드 | 상태 | 담당 작업과 주요 산출물 | 완료 기준 |
 | --- | --- | --- | --- |
 | `INFRA-001` | 완료 | **사전 점검과 저장소 기본 설정** · `.gitignore`, `.editorconfig`, `scripts/preflight-check.sh` | `.terraform/`, `*.tfstate*`, `*.tfvars`, `.DS_Store`가 제외되고 `.terraform.lock.hcl`은 유지된다. 점검 스크립트로 배포 계정의 서울(`ap-northeast-2`) 권한, `t3.micro` 제공 AZ 2개(`2a`·`2c`), RDS PostgreSQL 16 지원 버전, 적용할 커스텀 도메인 준비 상태를 확인해 기록한다. |
-| `INFRA-002` | 대기 | **공용 부트스트랩** · `bootstrap/versions.tf`, `variables.tf`, `main.tf`, `outputs.tf`, `README.md` | 암호화·버전 관리·퍼블릭 차단을 적용한 Terraform State S3 버킷(`use_lockfile = true`), GitHub OIDC Provider(`token.actions.githubusercontent.com`), 월별 AWS Budgets 알림(실사용 50%·80%, 예측 100%, `TF_VAR_budget_alert_email` 주입)을 생성하고 state를 S3로 이관한 뒤 재실행 시 변경이 0건이다. |
+| `INFRA-002` | 검증 대기 | **공용 부트스트랩** · `bootstrap/versions.tf`, `variables.tf`, `main.tf`, `outputs.tf`, `README.md` | 암호화·버전 관리·퍼블릭 차단을 적용한 Terraform State S3 버킷(`use_lockfile = true`), GitHub OIDC Provider(`token.actions.githubusercontent.com`), 월별 AWS Budgets 알림(실사용 50%·80%, 예측 100%, `TF_VAR_budget_alert_email` 주입)을 생성하고 state를 S3로 이관한 뒤 재실행 시 변경이 0건이다. |
 
 ---
 
@@ -114,10 +114,21 @@ flowchart TD
 
 ### INFRA-001 사전 점검과 저장소 기본 설정
 
-저장소 기본 제외 규칙([.gitignore](../.gitignore)), 포맷 기준([.editorconfig](../.editorconfig)), 배포 전 계정·리전 사전 점검 스크립트([preflight-check.sh](../scripts/preflight-check.sh))를 추가했다. (이슈 #12)
+저장소 기본 제외 규칙([.gitignore](../.gitignore)), 포맷 기준([.editorconfig](../.editorconfig)), 배포 전 계정·리전 사전 점검 스크립트([preflight-check.sh](../scripts/preflight-check.sh))를 추가했다. (이슈 #12 · PR #13 · `af23474`)
 
 - `git check-ignore`로 `**/.terraform/*`, `*.tfstate*`, `*.tfvars`, `.DS_Store`, 인증서/개인키가 제외되고 `bootstrap/.terraform.lock.hcl`은 추적 대상임을 확인했다.
 - `./scripts/preflight-check.sh` 실측 결과 (로컬 `Terraform v1.17.3`, `aws-cli/2.43.7`, `gh 2.87.3`):
   - **조직 정책(SCP) 리전 확인**: 현재 연결된 AWS 조직 계정에서는 SCP 정책으로 `ap-northeast-2`(서울)가 명시적으로 차단되어 있고 **`ap-southeast-2`(시드니)** 만 허용됨을 확인했다. 별도 팀 계정(서울 허용)을 쓰지 않고 현재 조직 계정에 배포할 경우 `aws_region = "ap-southeast-2"`를 사용해야 하므로 `INFRA-002`부터 리전을 변수(`ap-northeast-2` / `ap-southeast-2`)로 지원하도록 구성한다.
   - **가용 영역 및 엔진**: `ap-southeast-2a`·`2b`·`2c` 3개 AZ 모두 `t3.micro`를 제공하며, RDS PostgreSQL `16.16`(`pgvector` 지원 계열)과 AWS Budgets API 조회가 정상 동작한다.
   - **OIDC 및 도메인**: 현재 계정에 등록된 GitHub OIDC Provider가 없어 `INFRA-002`에서 `create_github_oidc_provider = true`로 신규 생성할 수 있다. Route 53 Hosted Zone은 아직 0개이므로 `INFRA-004` 착수 전 사용할 커스텀 도메인을 확정해야 한다.
+
+### INFRA-002 공용 부트스트랩 (`bootstrap/`)
+
+원격 Terraform State S3 버킷(`AES256` 암호화·버전 관리·퍼블릭 4종 차단·비암호화 HTTP 거부 정책), GitHub Actions OIDC Provider(`create_github_oidc_provider` 조건부 생성/참조), 월별 AWS Budgets 알림(실사용 50%·80%, 예측 100%)을 구성하는 `bootstrap/` 코드와 이관 가이드를 구현했다. ([bootstrap/](../bootstrap/) · [이관 런북](../bootstrap/README.md) · 이슈 #14)
+
+- `hashicorp/aws v6.75.0` 기준으로 macOS(`darwin_arm64`)와 GitHub Actions 러너(`linux_amd64`, `linux_arm64`) 체크섬을 모두 [`.terraform.lock.hcl`](../bootstrap/.terraform.lock.hcl)에 고정했다.
+- 검증 결과 (`Terraform v1.17.3`):
+  - `terraform fmt -check -recursive`: 통과
+  - `terraform validate`: 통과 (`Success! The configuration is valid.`)
+  - 실제 AWS 읽기 전용 `terraform plan -var="aws_region=ap-southeast-2"`: 통과 (`Plan: 8 to add, 0 to change, 0 to destroy`, 리소스 삭제·교체 0건)
+- **실제 리소스 생성(`apply`) 대기 안내**: 배포 대상 AWS 계정(현재 시드니 허용 조직 계정 vs 별도 서울 허용 팀 계정)과 예산 알림 수신 이메일(`TF_VAR_budget_alert_email`)을 확정한 뒤 [bootstrap/README.md](../bootstrap/README.md)의 3단계 명령으로 최초 1회 `apply` 및 `terraform init -migrate-state`를 실행하면 `INFRA-002`가 최종 완료되며 출력된 `tfstate_bucket_name`·`github_oidc_provider_arn`을 `INFRA-003`~`005`(`shared/`)에서 사용한다.
