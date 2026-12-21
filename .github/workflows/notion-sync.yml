@@ -5,6 +5,7 @@
 #   - Secret   NOTION_TOKEN           : Notion 내부 integration 토큰
 #   - Variable NOTION_DATA_SOURCE_ID  : Notion 데이터베이스의 data source ID
 # 둘 중 하나라도 없으면 아무것도 하지 않고 성공으로 끝납니다.
+# 상태와 함께 이슈 내용, 작업 PR 요약을 Notion 페이지 본문에 남깁니다.
 name: Notion 동기화
 
 on:
@@ -33,7 +34,7 @@ jobs:
     # Dependabot이 만든 PR에서는 secret을 쓸 수 없으므로 건너뜁니다.
     if: github.actor != 'dependabot[bot]'
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
