@@ -1,0 +1,50 @@
+# GitHub 이슈/PR 상태를 Notion "작업 현황" 보드에 자동으로 반영합니다.
+# 상태 규칙은 .github/scripts/notion-sync.js 상단 주석을 참고하세요.
+#
+# 필요한 설정 (레포 Settings → Secrets and variables → Actions)
+#   - Secret   NOTION_TOKEN           : Notion 내부 integration 토큰
+#   - Variable NOTION_DATA_SOURCE_ID  : Notion 데이터베이스의 data source ID
+# 둘 중 하나라도 없으면 아무것도 하지 않고 성공으로 끝납니다.
+name: Notion 동기화
+
+on:
+  issues:
+    types: [opened, edited, closed, reopened, deleted, transferred, assigned, unassigned, labeled, unlabeled]
+  pull_request:
+    types: [opened, edited, closed, reopened, ready_for_review, converted_to_draft, assigned, unassigned, labeled, unlabeled]
+  create: # 작업 브랜치 생성 → 진행 중
+  delete: # 작업 브랜치 삭제 → 상태 다시 계산
+  workflow_dispatch: # 수동 전체 동기화 (Actions 탭 → Notion 동기화 → Run workflow)
+  schedule:
+    - cron: "0 18 * * *" # 매일 03:00 KST 전체 동기화 (놓친 이벤트 보정)
+
+permissions:
+  contents: read
+  issues: read
+  pull-requests: read
+
+# 같은 이슈/PR/브랜치에 대한 실행은 순서대로 처리해서 Notion 행이 중복 생성되지 않게 합니다.
+concurrency:
+  group: notion-sync-${{ github.event.issue.number || github.event.pull_request.number || github.event.ref || github.event_name }}
+  cancel-in-progress: false
+
+jobs:
+  sync:
+    # Dependabot이 만든 PR에서는 secret을 쓸 수 없으므로 건너뜁니다.
+    if: github.actor != 'dependabot[bot]'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          sparse-checkout: .github/scripts
+          persist-credentials: false
+
+      - uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+        env:
+          NOTION_TOKEN: ${{ secrets.NOTION_TOKEN }}
+          NOTION_DATA_SOURCE_ID: ${{ vars.NOTION_DATA_SOURCE_ID }}
+        with:
+          script: |
+            const sync = require('./.github/scripts/notion-sync.js');
+            await sync({ github, context, core });
