@@ -62,7 +62,7 @@ const MAX_CHILD_BLOCKS = 90;
 const MAX_TEXT = 2000;
 const MAX_WORK_PRS_IN_PAGE = 3;
 
-const PR_FIELDS = 'number title body url state isDraft headRefName baseRefName updatedAt';
+const PR_FIELDS = 'number title body url state isDraft headRefName baseRefName updatedAt author { login }';
 
 const ISSUE_QUERY = `
   query ($owner: String!, $repo: String!, $number: Int!) {
@@ -150,6 +150,14 @@ function pullStatus(pr) {
 }
 
 // 열린 PR → 머지된 PR → 닫힌 PR 순서, 같은 상태면 최근 것
+// 이슈에 담당자가 없으면 작업 PR을 연 사람을 담당자로 보여줍니다. (닫힌 PR 제외)
+function issueAssignees(issue, workPrs) {
+  const assigned = issue.assignees.nodes.map((a) => a.login);
+  if (assigned.length > 0) return assigned;
+  const authors = workPrs.filter((pr) => pr.state !== 'CLOSED' && pr.author).map((pr) => pr.author.login);
+  return [...new Set(authors)];
+}
+
 function sortPrs(prs) {
   const rank = { OPEN: 0, MERGED: 1, CLOSED: 2 };
   return [...prs].sort(
@@ -560,7 +568,7 @@ module.exports = async ({ github, context, core }) => {
         repo: issueRepo,
         kind: '이슈',
         labels: issue.labels.nodes.map((l) => l.name),
-        assignees: issue.assignees.nodes.map((a) => a.login),
+        assignees: issueAssignees(issue, workPrs),
         number,
         url: issue.url,
         linkedPr: latestPr ? latestPr.url : null,
@@ -689,6 +697,7 @@ module.exports._internal = {
   isReleasePr,
   collectWorkPrs,
   issueStatus,
+  issueAssignees,
   pullStatus,
   normalizeTitle,
   kstDate,
