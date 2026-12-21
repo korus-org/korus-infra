@@ -1,0 +1,10 @@
+# 필요 시 bootstrap/terraform.tfvars로 복사해 사용하세요. (terraform.tfvars는 .gitignore로 커밋 제외됨)
+# 주의: budget_alert_email은 개인정보 보호를 위해 파일에 적지 말고 환경변수로 전달하세요:
+#   export TF_VAR_budget_alert_email="your-team-alert@example.com"
+
+project                  = "korus"
+aws_region               = "ap-northeast-2" # 조직 SCP 제한 계정인 경우 "ap-southeast-2"
+monthly_budget_limit_usd = "45"
+
+# 계정에 이미 token.actions.githubusercontent.com OIDC Provider가 있다면 false로 변경
+create_github_oidc_provider = true

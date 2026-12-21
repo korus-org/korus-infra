@@ -1,0 +1,13 @@
+# 최초 1회 로컬 apply로 State 버킷을 생성한 뒤,
+# 이 파일을 bootstrap/backend.tf로 복사하고 실제 버킷 이름·리전을 채운 다음
+# `terraform init -migrate-state`를 실행해 bootstrap 자체 state도 S3로 옮깁니다.
+
+terraform {
+  backend "s3" {
+    bucket       = "korus-tfstate-<ACCOUNT_ID>-<AWS_REGION>"
+    key          = "bootstrap/terraform.tfstate"
+    region       = "<AWS_REGION>"
+    encrypt      = true
+    use_lockfile = true
+  }
+}
