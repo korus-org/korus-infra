@@ -1,0 +1,74 @@
+name: "🐛 버그 리포트"
+description: "예상과 다르게 동작하는 문제를 제보합니다."
+title: "[Bug] "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        다른 사람이 재현할 수 있도록 최대한 구체적으로 작성해 주세요.
+        > ⚠️ API Key, 비밀번호, 토큰 같은 시크릿은 절대 붙여넣지 마세요. 로그를 첨부할 때는 마스킹해 주세요.
+
+  - type: textarea
+    id: description
+    attributes:
+      label: "버그 설명"
+      description: "어떤 문제가 발생했나요?"
+      placeholder: "예) 챗봇에 질문을 보내면 답변 대신 500 에러가 표시됩니다."
+    validations:
+      required: true
+
+  - type: textarea
+    id: steps
+    attributes:
+      label: "재현 방법"
+      placeholder: |
+        1. '...' 페이지로 이동
+        2. '...' 입력 후 전송
+        3. 에러 발생
+    validations:
+      required: true
+
+  - type: textarea
+    id: expected
+    attributes:
+      label: "기대 동작"
+      description: "원래 어떻게 동작해야 하나요?"
+    validations:
+      required: true
+
+  - type: dropdown
+    id: environment
+    attributes:
+      label: "발생 환경"
+      options:
+        - "로컬 (Local)"
+        - "배포 환경 (Production)"
+        - "기타 (아래 추가 정보에 기재)"
+    validations:
+      required: true
+
+  - type: dropdown
+    id: severity
+    attributes:
+      label: "심각도"
+      options:
+        - "🔴 Critical - 서비스 사용 불가"
+        - "🟠 Major - 주요 기능 장애"
+        - "🟡 Minor - 우회 가능"
+        - "⚪ Trivial - 오타, 사소한 UI 문제"
+    validations:
+      required: true
+
+  - type: textarea
+    id: logs
+    attributes:
+      label: "에러 로그"
+      description: "브라우저 콘솔, 서버, CI 로그 등을 붙여넣어 주세요. 자동으로 코드 블록이 됩니다."
+      render: shell
+
+  - type: textarea
+    id: context
+    attributes:
+      label: "스크린샷 및 추가 정보"
+      description: "스크린샷, 관련 이슈/PR, 브라우저 종류 등 참고할 정보를 적어 주세요."
