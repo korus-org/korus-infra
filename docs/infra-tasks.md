@@ -1,0 +1,113 @@
+# KORUS 인프라 구현 작업표
+
+기준 아키텍처는 [KORUS RAG 인프라 설계](rag-infrastructure.md)이며, 저장소 협업 규칙은 [AGENTS.md](../AGENTS.md)와 [CONTRIBUTING.md](../CONTRIBUTING.md)를 따른다.
+
+## 프로젝트 목표와 작업 범위
+
+본 작업표의 목표는 **본격적인 백엔드 비즈니스(RAG) API와 프론트 기능 개발에 들어가기 전**, 3개 저장소(`korus-infra`, `korus-backend`, `korus-frontend`) 분리 구조를 확립하고 **`korus-infra` 중심의 인프라·3종 커스텀 도메인·모니터링 배포 파이프라인을 발표 수준으로 선행 완성**하는 것이다.
+
+### 확정된 핵심 설계 결정
+
+| 항목 | 확정 내용 | 설계 반영 포인트 |
+| --- | --- | --- |
+| **3종 커스텀 도메인** | `app.<도메인>`(프론트) · `api.<도메인>`(백엔드) · `monitor.<도메인>`(모니터링) | 와일드카드 ACM 인증서(`*.<도메인>`) 1개로 통합 적용. 단일 ALB HTTPS(443) 호스트 기반 라우팅으로 추가 ALB 비용 0원 유지 |
+| **백엔드 배포 단위** | **더미 FastAPI + `Prometheus` + `Grafana` 3컨테이너 (`Docker Compose`)** | `korus-backend`에서 앱 이미지와 `compose.yaml`·프로비저닝 설정을 관리하고, `korus-infra`의 SSM 배포 체계로 EC2에 일괄 기동·헬스 검증·롤백 |
+| **모니터링 보안 경계** | `Grafana`(`3000`)만 `monitor.<도메인>`으로 연결, `Prometheus`(`9090`)와 `/metrics`는 외부 완전 차단 | Grafana는 Parameter Store `SecureString` 관리자 암호 주입 + 회원가입·익명 접속 비활성화(`enable_monitor_ingress` 토글로 필요 시 외부 노출 즉시 차단 가능) |
+| **RDS 기동 정책** | **코드는 완성하되 기본값 `enable_rds = false`로 비활성화** | 선행 인프라 구축 단계에서는 일일 `dev/` 생성·삭제 시간(약 15분 단축)과 비용을 절약하고, 백엔드 DB 작업 착수 시 `enable_rds = true` 한 줄로 즉시 기동 |
+| **후속 단계 분리** | 실제 RAG 색인·검색 API, 집 노트북 워커(`worker.<도메인>:8443`)는 제외 | 인프라 코드에는 확장용 변수 토글(`enable_rds`, `enable_worker_mtls`)만 열어 두어 추후 재설계 없이 활성화 |
+
+---
+
+## 작업 진행 원칙
+
+- **작업 단위**: 작업 코드(`INFRA-001` ~ `INFRA-013`) 하나를 한 에이전트(또는 담당자)의 **이슈 1개 → 브랜치 1개 → PR 1개** 구현 단위로 사용한다.
+- **저장소 경계**: 인프라 코드와 배포 스크립트·워크플로는 모두 **`korus-infra`**에서 작업한다. `korus-backend`(더미 FastAPI + Prometheus/Grafana `compose.yaml`·프로비저닝)와 `korus-frontend`(더미 헬스 확인 화면 + Vercel 배포 워크플로)는 인프라 연동 검증용 최소 구성만 맞춘다.
+- **브랜치와 PR (`korus-infra`)**: 최신 `origin/main`에서 `<type>/<이슈번호>-<짧은-설명>` 브랜치를 만들고 `main` 대상으로 PR을 연다(`Closes #<번호>`, 담당자 `@me`, **Squash and merge**).
+- **비용·보안·이관 원칙**:
+  - `dev/`와 `demo/`는 동시에 하나만 가동하며, 일일 실습 후 `dev/`만 `destroy`하고 잔여 과금 자원(EIP·NAT·ALB·RDS·EC2) 0개를 확인한다.
+  - 장기 Access Key·비밀값·`*.tfstate*`·개인정보 `*.tfvars`는 커밋하지 않으며, 모든 GitHub OIDC 신뢰 정책은 `var.github_org`(기본 `"korus-org"`)로 변수화한다.
+
+---
+
+## 의존성 흐름
+
+```mermaid
+flowchart TD
+    I001["INFRA-001 사전 점검 및 korus-infra 기본 설정"] --> I002["INFRA-002 bootstrap 원격 State · OIDC · Budgets"]
+    I002 --> I003["INFRA-003 shared VPC · S3 Endpoint · SG 체이닝 (8000·3000·5432)"]
+    I003 --> I004["INFRA-004 shared Route 53 · 와일드카드 ACM · S3 · ECR · SSM"]
+    I004 --> I005["INFRA-005 shared GitHub OIDC 역할 5종 · Terraform CI/CD"]
+    I003 --> I006["INFRA-006 모듈 Edge (NAT · ALB api/monitor 호스트 라우팅)"]
+    I004 --> I006
+    I003 --> I007["INFRA-007 모듈 DB (격리 RDS 코드 · enable_rds=false 기본)"]
+    I006 --> I008["INFRA-008 모듈 Compute (Docker Compose 호스트 ASG · 스왑 · 경보)"]
+    I007 --> I008
+    I005 --> I009["INFRA-009 dev/ · demo/ 상태 분리 및 일일 생성·삭제 워크플로"]
+    I008 --> I009
+    I009 --> I010["INFRA-010 SSM 3컨테이너(FastAPI+Prometheus+Grafana) 배포·롤백"]
+    I010 --> I011["INFRA-011 백엔드 연동 — 더미 FastAPI + Prometheus/Grafana 배포"]
+    I010 --> I012["INFRA-012 프론트 연동 — Vercel 배포 + 3종 도메인 HTTPS E2E"]
+    I011 --> I013["INFRA-013 통합 리허설(3종 도메인·대시보드·복구·삭제 0원) 및 런북"]
+    I012 --> I013
+```
+
+---
+
+## Phase 0. 사전 준비와 부트스트랩 (`bootstrap/`)
+
+| 코드 | 상태 | 담당 작업과 주요 산출물 | 완료 기준 |
+| --- | --- | --- | --- |
+| `INFRA-001` | 대기 | **사전 점검과 저장소 기본 설정** · `.gitignore`, `.editorconfig`, `scripts/preflight-check.sh` | `.terraform/`, `*.tfstate*`, `*.tfvars`, `.DS_Store`가 제외되고 `.terraform.lock.hcl`은 유지된다. 점검 스크립트로 배포 계정의 서울(`ap-northeast-2`) 권한, `t3.micro` 제공 AZ 2개(`2a`·`2c`), RDS PostgreSQL 16 지원 버전, 적용할 커스텀 도메인 준비 상태를 확인해 기록한다. |
+| `INFRA-002` | 대기 | **공용 부트스트랩** · `bootstrap/versions.tf`, `variables.tf`, `main.tf`, `outputs.tf`, `README.md` | 암호화·버전 관리·퍼블릭 차단을 적용한 Terraform State S3 버킷(`use_lockfile = true`), GitHub OIDC Provider(`token.actions.githubusercontent.com`), 월별 AWS Budgets 알림(실사용 50%·80%, 예측 100%, `TF_VAR_budget_alert_email` 주입)을 생성하고 state를 S3로 이관한 뒤 재실행 시 변경이 0건이다. |
+
+---
+
+## Phase 1. 상시 유지 공용 골격 (`shared/`)
+
+매일 삭제하지 않고 프로젝트 기간 유지하는 저비용·무과금 기반 계층이다.
+
+| 코드 | 상태 | 담당 작업과 주요 산출물 | 완료 기준 |
+| --- | --- | --- | --- |
+| `INFRA-003` | 대기 | **VPC 3계층 서브넷·S3 엔드포인트·SG 체이닝** · `shared/backend.tf`, `versions.tf`, `variables.tf`, `network.tf`, `security_groups.tf`, `outputs.tf` | VPC(`10.42.0.0/16`)와 AZ A·C의 퍼블릭·앱·DB 서브넷 6개, IGW, 라우팅 테이블, S3 Gateway Endpoint(배포 번들·문서 버킷 + ECR S3 레이어 읽기 정책)가 생성된다. `sg-alb`(443 인바운드 → `sg-app` 8000·3000 아웃바운드), `sg-app`(`sg-alb` 8000·3000 인바운드 → `sg-db` 5432 및 외부 443 아웃바운드), `sg-db`(`sg-app` 5432 인바운드 전용)가 직전 SG만 참조하며, Prometheus(9090)·SSH(22)·기본 전체 송신 규칙과 DB 인터넷 경로가 없다. |
+| `INFRA-004` | 대기 | **커스텀 도메인·와일드카드 ACM·저장소·관측 기반** · `shared/dns_acm.tf`, `storage_registry.tf`, `observability.tf` | Route 53 호스팅 영역과 `<도메인>` + `*.<도메인>` 와일드카드 ACM 인증서가 DNS 검증으로 `ISSUED` 상태가 된다(`app`, `api`, `monitor` 공용). 비공개 S3 버킷(배포 설정 번들 및 추후 문서·CA 보관용), ECR(`korus-backend` + 이미지 수명주기 정책), Parameter Store 경로 틀(`/korus/dev/*`, `/korus/demo/*` — 이미지 다이제스트 placeholder 포함, `grafana_admin_password` `SecureString`은 CLI로 별도 주입), CloudWatch 로그 그룹(14일 보관), SNS 경보 토픽이 생성된다. |
+| `INFRA-005` | 대기 | **GitHub OIDC 역할 분리와 `korus-infra` CI/CD** · `shared/iam_ci.tf`, `.github/workflows/terraform-ci.yml`, `.github/workflows/shared-apply.yml` | `var.github_org` 변수 기반 OIDC 역할 5종(`infra-plan`, `infra-shared-apply`, `infra-dev-lifecycle`, `infra-demo-apply`, `backend-deploy`)이 최소 권한으로 생성된다(`backend-deploy`는 ECR push + 배포 번들 S3 업로드 + Parameter Store 다이제스트 갱신 + 대상 EC2 SSM `SendCommand` 허용). `korus-infra` PR 시 `plan` 코멘트, `main` 머지 시 `shared` 반영 워크플로가 동작한다. |
+
+---
+
+## Phase 2. 환경 스택 모듈과 `dev/` · `demo/` 개폐 자동화 (`modules/env_stack/`, `dev/`, `demo/`)
+
+| 코드 | 상태 | 담당 작업과 주요 산출물 | 완료 기준 |
+| --- | --- | --- | --- |
+| `INFRA-006` | 대기 | **환경 모듈 — NAT · ALB(`api`·`monitor` 호스트 라우팅) · Alias** · `modules/env_stack/variables.tf`, `nat.tf`, `alb.tf`, `outputs.tf` | AZ A 퍼블릭 NAT Gateway + EIP 및 앱 라우팅 테이블 기본 경로, 2 AZ 퍼블릭 ALB(`sg-alb`), 단일 HTTPS 443 리스너의 호스트 기반 라우팅을 구성한다 — ① `api.<도메인>`: `/metrics`는 `403` 차단하고 나머지만 `tg-app`(8000, 헬스체크 `/health`)으로 전달, ② `monitor.<도메인>`(`enable_monitor_ingress = true` 기본값): `tg-grafana`(3000, 헬스체크 `/api/health`)로 전달, ③ 미지정 호스트는 `404` 반환(추후 워커 mTLS 8443은 `enable_worker_mtls = false` 토글로 준비). Route 53 `api`·`monitor` Alias와 EIP·NAT 경로가 모듈 삭제 시 함께 제거된다. |
+| `INFRA-007` | 대기 | **환경 모듈 — 격리 RDS 코드 작성(`enable_rds = false` 기본)** · `modules/env_stack/rds.tf` | `count = var.enable_rds ? 1 : 0`(기본값 `false`) 조건으로 `db.t4g.micro` Single-AZ PostgreSQL 16(암호화 gp3 20GB, `sg-db`, `publicly_accessible = false`, `rds.force_ssl = 1`, `manage_master_user_password = true`, `dev`/`demo` 삭제 보호·백업 분기)을 구현한다. `enable_rds = false`와 `true` 양쪽 모두 `terraform validate` 및 `plan` 검증을 통과해 추후 변수 1줄로 즉시 DB를 켤 수 있다. |
+| `INFRA-008` | 대기 | **환경 모듈 — 3컨테이너(`Docker Compose`) 호스트 ASG와 경보** · `modules/env_stack/compute.tf`, `templates/user_data.sh.tftpl`, `alarms.tf` | AL2023 x86_64 `t3.micro` Launch Template에 FastAPI + Prometheus + Grafana 동시 구동 대비 **2 GiB 스왑 파일 생성**, 암호화 gp3 16GB 루트 볼륨(종료 시 삭제), `Docker` + `docker-compose-plugin`, Docker 로그 용량 제한, `cpu_credits = "standard"`, 공인 IP 없음, IMDSv2(`hop_limit = 2`)를 적용한다. 부팅 시 Parameter Store(`image_digest`, `grafana_admin_password`)와 S3 배포 번들로 3개 컨테이너를 기동해 ASG(`1·1·3`, `tg-app`·`tg-grafana` 연결)에 정상 등록하고, CloudWatch 경보(`enable_rds` 조건부 포함)를 SNS에 연결한다. |
+| `INFRA-009` | 대기 | **`dev/`·`demo/` 상태 분리와 일일 생성·삭제 워크플로** · `dev/*`, `demo/*`, `.github/workflows/dev-env.yml`, `.github/workflows/demo-deploy.yml`, `scripts/check-leftovers.sh` | `dev/`와 `demo/`가 별도 S3 state 키와 GitHub Environment로 분리되고 동시 가동 방지 점검과 `concurrency` 직렬화가 적용된다. `enable_rds = false` 기본값으로 `dev/` 일일 생성·삭제가 빠르게 완료되며, `plan -destroy`에 `shared/`·`bootstrap/`·`demo/` 자원이 0건이고 삭제 후 `check-leftovers.sh`에서 시간당 과금 잔여 자원이 0개로 확인된다. |
+
+---
+
+## Phase 3. 더미 앱 · Prometheus + Grafana · 3종 도메인 배포 완성 (최종 마일스톤)
+
+세 저장소가 분리된 상태에서 **`korus-backend`의 더미 FastAPI + Prometheus + Grafana**와 **`korus-frontend`의 더미 화면**을 `app.` · `api.` · `monitor.` 3종 커스텀 도메인으로 자동 배포한다.
+
+| 코드 | 상태 | 담당 작업과 주요 산출물 | 완료 기준 |
+| --- | --- | --- | --- |
+| `INFRA-010` | 대기 | **SSM 3컨테이너 배포·헬스 검증·롤백 스크립트** · `korus-infra/scripts/ssm-deploy.sh` | `korus-backend` 배포 워크플로가 올린 이미지 다이제스트와 `compose.yaml`·Prometheus/Grafana 프로비저닝 번들을 ASG 인스턴스가 내려받아 `docker compose pull && docker compose up -d --remove-orphans`로 반영한다. 로컬에서 FastAPI(`/health`), Prometheus(`/-/healthy`), Grafana(`/api/health`) 3개 컨테이너가 모두 정상 응답하는지 확인하고, 하나라도 실패하면 직전 다이제스트·번들로 자동 롤백한다. |
+| `INFRA-011` | 대기 | **백엔드 연동 — 더미 FastAPI + Prometheus + Grafana 자동 배포** · `korus-backend`(더미 FastAPI `/health`·`/ready`·`/metrics`, `compose.yaml`, `monitoring/` 프로비저닝 설정, `.github/workflows/deploy.yml`) 연동 검증 | `korus-backend` `main` 반영 시 ECR 푸시와 SSM 배포가 자동 실행된다. ① `https://api.<도메인>/health` 200 응답(`enable_rds=false`일 때 `/ready`는 DB 비활성 상태 정상 반환), ② `https://api.<도메인>/metrics` 외부 직접 접근 `403` 차단, ③ `Prometheus`(내부 9090, 보존 기간 3일·메모리 상한 적용)가 FastAPI `/metrics`를 스크레이프, ④ **`https://monitor.<도메인>` 접속 시 회원가입·익명 접근이 막힌 Grafana 로그인 화면이 뜨고 관리자 로그인 후 코드로 프로비저닝된 FastAPI 메트릭 대시보드가 조회**된다. |
+| `INFRA-012` | 대기 | **프론트 연동 — Vercel 자동 배포와 3종 도메인 E2E** · `shared/vercel.tf`(또는 Vercel 도메인·환경변수 구성) 및 `korus-frontend/.github/workflows/deploy.yml` 연동 검증 | `korus-frontend` `main` 반영 시 Actions CLI(`vercel pull` → `build --prod` → `deploy --prebuilt --prod`)로 배포되고 `app.<도메인>` 커스텀 도메인이 연결된다. 브라우저에서 `https://app.<도메인>` 접속 시 TLS·CORS 오류 없이 `https://api.<도메인>/health` 응답을 화면에 표시하고, 해당 호출 트래픽이 `https://monitor.<도메인>` Grafana 대시보드에 실시간 반영된다. |
+| `INFRA-013` | 대기 | **통합 리허설(3종 도메인·대시보드·복구·일일 삭제 0원) 및 운영 런북** · `docs/rehearsal-runbook.md` | ① `app.` · `api.` · `monitor.` 3종 도메인 HTTPS 연동 및 실시간 메트릭 그래프 확인, ② 비인가 접근(`/metrics` 외부 호출, Grafana 무인증 접근, Prometheus 9090 외부 접근, SSH) 차단 확인, ③ `t3.micro` 3컨테이너 구동 시 메모리·스왑 여유 실측 및 EC2 강제 종료 시 ASG 자동 복구 확인, ④ `dev` `destroy` 후 잔여 과금 리소스 0개와 생성·삭제 소요 시간을 실측해 런북에 기록한다. |
+
+---
+
+## 저장소별 역할 분담 요약
+
+| 저장소 | 본 프로젝트에서 담는 범위 |
+| --- | --- |
+| **`korus-infra` (주 작업 대상)** | Terraform 전체(`bootstrap/`, `shared/`, `modules/env_stack/`, `dev/`, `demo/`), 3종 도메인·와일드카드 ACM, OIDC 역할 5종, SSM 3컨테이너 배포·롤백 스크립트, 인프라 CI/CD 및 일일 개폐 워크플로, 리허설·운영 런북 |
+| **`korus-backend` (연동 검증용 최소 구성)** | 더미 FastAPI(`/health`, `/ready`, 내부 `/metrics`) + **`Prometheus` & `Grafana` 컨테이너 정의(`compose.yaml` 및 데이터소스·대시보드 자동 프로비저닝 파일)** + ECR/S3/SSM 자동 배포 워크플로 (`deploy.yml`) |
+| **`korus-frontend` (연동 검증용 최소 구성)** | 초기 세팅 위에 `VITE_API_BASE_URL`(`https://api.<도메인>`) 헬스체크 표시 더미 화면 + Vercel CLI 자동 배포 워크플로 (`deploy.yml`) |
+
+---
+
+## 인계 기록
+
+> 각 작업 코드를 완료한 에이전트는 아래에 `### INFRA-00X <제목>` 절을 추가하고 **브랜치·PR·커밋 해시, 실제 검증 명령과 결과, 다음 코드 작업자가 알아야 할 출력값이나 주의사항**을 짧게 남긴다.
