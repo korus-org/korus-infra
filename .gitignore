@@ -1,0 +1,45 @@
+# Terraform working directories & local state (.terraform.lock.hcl은 커밋 유지)
+**/.terraform/*
+*.tfstate
+*.tfstate.*
+crash.log
+crash.*.log
+override.tf
+override.tf.json
+*_override.tf
+*_override.tf.json
+.terraformrc
+terraform.rc
+*.tfplan
+
+# Terraform variables (.tfvars.example만 커밋)
+*.tfvars
+*.tfvars.json
+!*.tfvars.example
+!*.tfvars.json.example
+
+# Environment & local credentials / certificates
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.crt
+*.p12
+*.pfx
+
+# macOS system files
+.DS_Store
+._*
+.AppleDouble
+.LSOverride
+.Spotlight-V100
+.Trashes
+
+# Editors & logs
+.idea/
+.vscode/*
+!.vscode/extensions.json
+*.swp
+*.swo
+*.log
