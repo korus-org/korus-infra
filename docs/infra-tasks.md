@@ -71,7 +71,7 @@ flowchart TD
 | --- | --- | --- | --- |
 | `INFRA-003` | 검증 대기 | **VPC 3계층 서브넷·S3 엔드포인트·SG 체이닝** · `shared/backend.tf`, `versions.tf`, `variables.tf`, `network.tf`, `security_groups.tf`, `outputs.tf`, `tests/network.tftest.hcl`, `README.md` | VPC(`10.42.0.0/16`)와 AZ A·C의 퍼블릭·앱·DB 서브넷 6개, IGW, 라우팅 테이블, S3 Gateway Endpoint(배포 번들·문서 버킷 + ECR S3 레이어 읽기 정책)가 생성된다. `sg-alb`(443 인바운드 → `sg-app` 8000 및 `sg-monitor` 3000 아웃바운드), `sg-app`(`sg-alb`·`sg-monitor` 8000 인바운드 → `sg-db` 5432 및 외부 443 아웃바운드), `sg-monitor`(`sg-alb` 3000 인바운드 → `sg-app` 8000 및 외부 443 아웃바운드), `sg-db`(`sg-app` 5432 인바운드 전용)가 직전 SG만 참조하며, Prometheus(9090)·SSH(22)·기본 전체 송신 규칙과 DB 인터넷 경로가 없다. |
 | `INFRA-004` | 대기 | **커스텀 도메인·와일드카드 ACM·저장소·관측 기반** · `shared/dns_acm.tf`, `storage_registry.tf`, `observability.tf` | Route 53 호스팅 영역과 `<도메인>` + `*.<도메인>` 와일드카드 ACM 인증서가 DNS 검증으로 `ISSUED` 상태가 된다(`app`, `api`, `monitor` 공용). 비공개 S3 버킷(배포 설정 번들 및 추후 문서·CA 보관용), ECR(`korus-backend` + 이미지 수명주기 정책), Parameter Store 경로 틀(`/korus/dev/*`, `/korus/demo/*` — 이미지 다이제스트 placeholder 포함, `grafana_admin_password` `SecureString`은 CLI로 별도 주입), CloudWatch 로그 그룹(14일 보관), SNS 경보 토픽이 생성된다. |
-| `INFRA-005` | 대기 | **GitHub OIDC 역할 분리와 `korus-infra` CI/CD** · `shared/iam_ci.tf`, `.github/workflows/terraform-ci.yml`, `.github/workflows/shared-apply.yml` | `var.github_org` 변수 기반 OIDC 역할 5종(`infra-plan`, `infra-shared-apply`, `infra-dev-lifecycle`, `infra-demo-apply`, `backend-deploy`)이 최소 권한으로 생성된다(`backend-deploy`는 ECR push + 배포 번들 S3 업로드 + Parameter Store 다이제스트 갱신 + 대상 EC2 SSM `SendCommand` 허용). `korus-infra` PR 시 `plan` 코멘트, `main` 머지 시 `shared` 반영 워크플로가 동작한다. |
+| `INFRA-005` | 진행 중 | **GitHub OIDC 역할 분리와 `korus-infra` CI/CD** · `shared/iam_ci.tf`, `.github/workflows/terraform-ci.yml`, `.github/workflows/shared-apply.yml` | `var.github_org` 변수 기반 OIDC 역할 5종(`infra-plan`, `infra-shared-apply`, `infra-dev-lifecycle`, `infra-demo-apply`, `backend-deploy`)이 최소 권한으로 생성된다(`backend-deploy`는 ECR push + 배포 번들 S3 업로드 + Parameter Store 다이제스트 갱신 + 대상 EC2 SSM `SendCommand` 허용). `korus-infra` PR 시 `plan` 코멘트, `main` 머지 시 `shared` 반영 워크플로가 동작한다. |
 
 ---
 
@@ -148,3 +148,13 @@ VPC(`10.42.0.0/16`), 가용 영역 2개의 퍼블릭·앱·DB 서브넷 6개, IG
   - S3 엔드포인트 정책에는 ECR 레이어 버킷과 함께 Amazon Linux 2023 패키지 버킷을 허용했다. 빠지면 앱 서버가 부팅할 때 Docker를 설치하지 못한다.
   - `INFRA-004`의 버킷은 `deploy_bucket_name`, `docs_bucket_name` 출력값과 같은 이름으로 만든다.
   - `INFRA-006`은 NAT 기본 경로를 `app_route_table_ids`에 별도 `aws_route`로 추가한다.
+
+### INFRA-005 Terraform 자동 검사 (1단계)
+
+AWS 로그인이 필요 없는 검사를 [terraform-ci.yml](../.github/workflows/terraform-ci.yml)로 먼저 추가했다. PR과 `main` 푸시마다 `terraform fmt`, `validate`, `test`를 실행한다. (이슈 #22)
+
+- 형식 오류, 없는 리소스 참조, SSH(22) 인바운드 추가, 잠금 파일 누락을 각각 넣은 복사본에서 검사가 의도대로 실패했다.
+- 다음 작업자가 알아야 할 점:
+  - 검사 이름은 `terraform-check`다. 필수 검사로 지정할 때 이 이름을 쓴다.
+  - `.tf` 파일이 있는 폴더를 자동으로 찾는다. `dev/`, `demo/`를 추가할 때는 `.terraform.lock.hcl`도 커밋해야 하며, 여기에 `linux_amd64` 해시가 있어야 한다.
+  - 남은 작업은 OIDC 역할 5종, 실제 계정의 `plan` 코멘트, `shared-apply.yml`이다. `INFRA-002` 배포가 먼저 필요하다.
