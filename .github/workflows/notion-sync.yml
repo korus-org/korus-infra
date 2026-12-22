@@ -6,6 +6,9 @@
 #   - Variable NOTION_DATA_SOURCE_ID  : Notion 데이터베이스의 data source ID
 # 둘 중 하나라도 없으면 아무것도 하지 않고 성공으로 끝납니다.
 # 상태와 함께 이슈 내용, 작업 PR 요약을 Notion 페이지 본문에 남깁니다.
+#
+# 동기화 전에 이슈 제목의 type에 맞춰 라벨을 붙입니다. (.github/scripts/label-by-title.js)
+# GITHUB_TOKEN으로 붙인 라벨은 다른 워크플로를 실행시키지 않으므로 같은 워크플로에서 처리합니다.
 name: Notion 동기화
 
 on:
@@ -24,17 +27,39 @@ permissions:
   issues: read
   pull-requests: read
 
-# 같은 이슈/PR/브랜치에 대한 실행은 순서대로 처리해서 Notion 행이 중복 생성되지 않게 합니다.
-concurrency:
-  group: notion-sync-${{ github.event.issue.number || github.event.pull_request.number || github.event.ref || github.event_name }}
-  cancel-in-progress: false
-
 jobs:
+  label:
+    # 이슈를 만들 때와 제목을 고칠 때만 실행합니다.
+    if: github.event_name == 'issues' && (github.event.action == 'opened' || (github.event.action == 'edited' && github.event.changes.title))
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      issues: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          sparse-checkout: .github/scripts
+          persist-credentials: false
+
+      - uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+        with:
+          script: |
+            const labelByTitle = require('./.github/scripts/label-by-title.js');
+            await labelByTitle({ github, context, core });
+
   sync:
+    # 라벨을 붙인 뒤에 동기화합니다. label을 건너뛰거나 실패해도 동기화는 실행합니다.
+    needs: label
     # Dependabot이 만든 PR에서는 secret을 쓸 수 없으므로 건너뜁니다.
-    if: github.actor != 'dependabot[bot]'
+    if: ${{ !cancelled() && github.actor != 'dependabot[bot]' }}
     runs-on: ubuntu-latest
     timeout-minutes: 20
+    # 같은 이슈/PR/브랜치에 대한 실행은 순서대로 처리해서 Notion 행이 중복 생성되지 않게 합니다.
+    # 대기 중인 실행은 새 실행이 들어오면 취소되므로, label이 취소되지 않게 이 job에만 적용합니다.
+    concurrency:
+      group: notion-sync-${{ github.event.issue.number || github.event.pull_request.number || github.event.ref || github.event_name }}
+      cancel-in-progress: false
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
