@@ -1,0 +1,4 @@
+# backend.hcl로 복사한 뒤 bootstrap 출력값(tfstate_bucket_name, aws_region)으로 채웁니다.
+#   terraform init -backend-config=backend.hcl
+bucket = "korus-tfstate-<ACCOUNT_ID>-<AWS_REGION>"
+region = "<AWS_REGION>"
