@@ -18,6 +18,9 @@ terraform.rc
 !*.tfvars.example
 !*.tfvars.json.example
 
+# Terraform backend 설정 (AWS 계정 ID 포함, backend.hcl.example만 커밋)
+backend.hcl
+
 # Environment & local credentials / certificates
 .env
 .env.*

@@ -69,7 +69,7 @@ flowchart TD
 
 | 코드 | 상태 | 담당 작업과 주요 산출물 | 완료 기준 |
 | --- | --- | --- | --- |
-| `INFRA-003` | 대기 | **VPC 3계층 서브넷·S3 엔드포인트·SG 체이닝** · `shared/backend.tf`, `versions.tf`, `variables.tf`, `network.tf`, `security_groups.tf`, `outputs.tf` | VPC(`10.42.0.0/16`)와 AZ A·C의 퍼블릭·앱·DB 서브넷 6개, IGW, 라우팅 테이블, S3 Gateway Endpoint(배포 번들·문서 버킷 + ECR S3 레이어 읽기 정책)가 생성된다. `sg-alb`(443 인바운드 → `sg-app` 8000 및 `sg-monitor` 3000 아웃바운드), `sg-app`(`sg-alb`·`sg-monitor` 8000 인바운드 → `sg-db` 5432 및 외부 443 아웃바운드), `sg-monitor`(`sg-alb` 3000 인바운드 → `sg-app` 8000 및 외부 443 아웃바운드), `sg-db`(`sg-app` 5432 인바운드 전용)가 직전 SG만 참조하며, Prometheus(9090)·SSH(22)·기본 전체 송신 규칙과 DB 인터넷 경로가 없다. |
+| `INFRA-003` | 검증 대기 | **VPC 3계층 서브넷·S3 엔드포인트·SG 체이닝** · `shared/backend.tf`, `versions.tf`, `variables.tf`, `network.tf`, `security_groups.tf`, `outputs.tf`, `tests/network.tftest.hcl`, `README.md` | VPC(`10.42.0.0/16`)와 AZ A·C의 퍼블릭·앱·DB 서브넷 6개, IGW, 라우팅 테이블, S3 Gateway Endpoint(배포 번들·문서 버킷 + ECR S3 레이어 읽기 정책)가 생성된다. `sg-alb`(443 인바운드 → `sg-app` 8000 및 `sg-monitor` 3000 아웃바운드), `sg-app`(`sg-alb`·`sg-monitor` 8000 인바운드 → `sg-db` 5432 및 외부 443 아웃바운드), `sg-monitor`(`sg-alb` 3000 인바운드 → `sg-app` 8000 및 외부 443 아웃바운드), `sg-db`(`sg-app` 5432 인바운드 전용)가 직전 SG만 참조하며, Prometheus(9090)·SSH(22)·기본 전체 송신 규칙과 DB 인터넷 경로가 없다. |
 | `INFRA-004` | 대기 | **커스텀 도메인·와일드카드 ACM·저장소·관측 기반** · `shared/dns_acm.tf`, `storage_registry.tf`, `observability.tf` | Route 53 호스팅 영역과 `<도메인>` + `*.<도메인>` 와일드카드 ACM 인증서가 DNS 검증으로 `ISSUED` 상태가 된다(`app`, `api`, `monitor` 공용). 비공개 S3 버킷(배포 설정 번들 및 추후 문서·CA 보관용), ECR(`korus-backend` + 이미지 수명주기 정책), Parameter Store 경로 틀(`/korus/dev/*`, `/korus/demo/*` — 이미지 다이제스트 placeholder 포함, `grafana_admin_password` `SecureString`은 CLI로 별도 주입), CloudWatch 로그 그룹(14일 보관), SNS 경보 토픽이 생성된다. |
 | `INFRA-005` | 대기 | **GitHub OIDC 역할 분리와 `korus-infra` CI/CD** · `shared/iam_ci.tf`, `.github/workflows/terraform-ci.yml`, `.github/workflows/shared-apply.yml` | `var.github_org` 변수 기반 OIDC 역할 5종(`infra-plan`, `infra-shared-apply`, `infra-dev-lifecycle`, `infra-demo-apply`, `backend-deploy`)이 최소 권한으로 생성된다(`backend-deploy`는 ECR push + 배포 번들 S3 업로드 + Parameter Store 다이제스트 갱신 + 대상 EC2 SSM `SendCommand` 허용). `korus-infra` PR 시 `plan` 코멘트, `main` 머지 시 `shared` 반영 워크플로가 동작한다. |
 
@@ -133,3 +133,18 @@ flowchart TD
   - `terraform validate`: 통과 (`Success! The configuration is valid.`)
   - 실제 AWS 읽기 전용 `terraform plan -var="aws_region=ap-southeast-2"`: 통과 (`Plan: 8 to add, 0 to change, 0 to destroy`, 리소스 삭제·교체 0건)
 - **실제 리소스 생성(`apply`) 대기 안내**: 현재 조직 계정의 시드니(`ap-southeast-2`)에 먼저 배포하고 나중에 서울로 전환한다. `aws_region` 기본값은 서울이므로 `plan`과 `apply`에 `-var="aws_region=ap-southeast-2"`를 붙인다. 예산 알림 수신 이메일(`TF_VAR_budget_alert_email`)을 확정한 뒤 [bootstrap/README.md](../bootstrap/README.md)의 3단계 명령으로 최초 1회 `apply` 및 `terraform init -migrate-state`를 실행하면 `INFRA-002`가 최종 완료되며 출력된 `tfstate_bucket_name`·`github_oidc_provider_arn`을 `INFRA-003`~`005`(`shared/`)에서 사용한다.
+
+### INFRA-003 VPC와 보안 그룹 (`shared/`)
+
+VPC(`10.42.0.0/16`), 가용 영역 2개의 퍼블릭·앱·DB 서브넷 6개, IGW, 라우팅 테이블 4개, S3 Gateway Endpoint, 보안 그룹 4개와 규칙 11개를 코드로 작성했다. ([shared/](../shared/) · [적용 방법](../shared/README.md) · 이슈 #20)
+
+- 검증 결과 (`Terraform v1.17.3`, `hashicorp/aws v6.75.0`, AWS 접속 없음):
+  - `terraform fmt -check -recursive`, `terraform validate`: 통과
+  - `terraform test`: 3개 통과 (모의 자격 증명으로 만든 plan에서 `36 to add, 0 to change, 0 to destroy`)
+  - 리전을 서울로 바꾼 복사본도 통과했다. SSH(22) 인바운드나 DB 송신 규칙을 추가한 복사본은 의도대로 실패했다.
+- **실제 `plan`과 `apply`는 실행하지 않았다.** `INFRA-002`의 State 버킷이 먼저 필요하다.
+- 다음 작업자가 알아야 할 점:
+  - 문서의 `sg-alb` 등은 AWS에서 `korus-sg-alb` 형식으로 만든다. AWS가 `sg-`로 시작하는 이름을 허용하지 않는다.
+  - S3 엔드포인트 정책에는 ECR 레이어 버킷과 함께 Amazon Linux 2023 패키지 버킷을 허용했다. 빠지면 앱 서버가 부팅할 때 Docker를 설치하지 못한다.
+  - `INFRA-004`의 버킷은 `deploy_bucket_name`, `docs_bucket_name` 출력값과 같은 이름으로 만든다.
+  - `INFRA-006`은 NAT 기본 경로를 `app_route_table_ids`에 별도 `aws_route`로 추가한다.
