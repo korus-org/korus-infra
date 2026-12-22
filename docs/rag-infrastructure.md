@@ -4,15 +4,16 @@
 
 **4주간 매일 1~2시간 개발하고 당일 환경을 삭제한다. 발표 전후로는 총 7일(168시간) 연속 운영한다.** 개발 환경의 생성·삭제에 하루 30분을 추가로 잡았다.
 
-서울 기준 35일 예상액은 **약 5.8만~6.5만 원**이다. 이전의 월 3만 원 목표보다 시연 주간의 연속 운영을 우선한다.
+시드니 기준 35일 예상액은 **약 6.4만~7.2만 원**이다. 서울로 옮기면 약 6.3만~7.0만 원이다. 이전의 월 3만 원 목표보다 시연 주간의 연속 운영을 우선한다.
 
 | 결정 | 적용 기준 |
 | --- | --- |
 | 일정 | 개발용 Terraform 환경은 매일 사용 후 `destroy`한다. 시연 환경은 별도 상태로 분리해 7일 동안 야간 종료와 일일 삭제를 적용하지 않는다. |
 | EC2 | 스터디의 `t3.small`에서 **`t3.micro`(x86_64, 1 GiB) 1대**로 줄인다. 부하에 따라 앱은 총 3대까지 확장한다. |
+| 모니터링 | Prometheus와 Grafana는 앱 ASG 밖의 **전용 `t3.micro` 1대**에서 실행한다. 35일 동안 약 4,900~5,500원이 더 든다. |
 | 네트워크와 DB | 공개 ALB, 사설 FastAPI, 비공개 RDS PostgreSQL을 쓴다. 외부 API 호출에는 NAT Gateway 1개를 둔다. |
 | 가용성 | ALB와 앱 배치 후보지는 2개 가용 영역(AZ)이다. NAT는 1개, RDS는 Single-AZ다. AZ 장애나 단일 앱 교체 중에는 중단될 수 있다. |
-| 리전 | 기준은 서울 `ap-northeast-2`다. 배포 전 KORUS 계정의 조직 정책과 서울 EC2·RDS 사용 권한을 확인한다. 시드니 `ap-southeast-2`의 비교 비용은 아래 3절에 있다. |
+| 리전 | **시드니 `ap-southeast-2`로 시작하고 나중에 서울 `ap-northeast-2`로 전환한다.** 현재 조직 계정은 서울이 차단돼 있다. 서울은 35일 비용이 약 1,500~1,600원 적다. 리전은 `aws_region` 변수로만 지정하고 코드에 고정하지 않는다. |
 
 [단일 EC2 초안](architecture.md)과 [EC2에서 프록시와 DB를 직접 운영하던 안](rag-ec2-draft.md)은 이전 선택과 비용을 비교하기 위해 남겨 둔다.
 
@@ -26,13 +27,17 @@ flowchart TB
     subgraph vpc["AWS VPC · 10.42.0.0/16"]
         alb["퍼블릭 ALB · ACM<br/>sg-alb · AZ A + C"]
         api["사설 EC2 · FastAPI<br/>sg-app · ASG 1~3대"]
+        mon["사설 EC2 · Prometheus + Grafana<br/>sg-monitor · 1대"]
         db[("격리된 RDS · pgvector<br/>sg-db · Single-AZ")]
         ep["S3 Gateway Endpoint"]
         nat["퍼블릭 NAT Gateway<br/>AZ A · EIP 1개"]
         alb -->|HTTPS 8000| api
+        alb -->|monitor 도메인 · 3000| mon
+        mon -->|/metrics 수집 · 8000| api
         api -->|TLS 5432| db
         api -->|HTTPS 443| ep
         api -->|HTTPS 443| nat
+        mon -->|HTTPS 443| nat
     end
     ep --> s3[("비공개 S3 · 원본과 버전")]
     nat -->|IGW| out["외부 LLM API<br/>ECR API · SSM"]
@@ -40,16 +45,16 @@ flowchart TB
     classDef app fill:#dcf6ee,stroke:#208064,color:#103d32
     classDef data fill:#fff2d9,stroke:#ac7320,color:#503411
     class alb,nat edge
-    class api app
+    class api,mon app
     class db,ep,s3 data
 ```
 
-화살표는 연결을 시작하는 방향이다. Route 53에서 `app`은 Vercel, `api`와 `worker`는 같은 ALB의 Alias로 연결한다. 서울 배포라면 서울에서 DNS로 검증한 ACM 인증서를 ALB에 붙인다. DNS는 주소를 알려 주고, 브라우저가 ALB에 직접 연결한다.
+화살표는 연결을 시작하는 방향이다. Route 53에서 `app`은 Vercel, `api`, `monitor`, `worker`는 같은 ALB의 Alias로 연결한다. 서울 배포라면 서울에서 DNS로 검증한 ACM 인증서를 ALB에 붙인다. DNS는 주소를 알려 주고, 브라우저가 ALB에 직접 연결한다.
 
 | 서브넷 | AZ A / AZ C의 예시 CIDR | 배치와 라우팅 |
 | --- | --- | --- |
 | 퍼블릭 | `10.42.0.0/24` / `10.42.1.0/24` | [ALB는 두 AZ](https://docs.aws.amazon.com/elasticloadbalancing/latest/application/application-load-balancers.html)에 배치한다. A에만 퍼블릭 NAT Gateway와 EIP를 둔다. 기본 경로는 Internet Gateway(IGW)다. |
-| 앱 | `10.42.10.0/24` / `10.42.11.0/24` | EC2에 공인 IP를 주지 않는다. 두 앱 라우팅 테이블의 기본 경로는 NAT다. 같은 리전의 S3는 더 구체적인 접두사 경로로 게이트웨이 엔드포인트를 이용한다. |
+| 앱 | `10.42.10.0/24` / `10.42.11.0/24` | EC2에 공인 IP를 주지 않는다. 모니터링 서버는 NAT와 같은 A에 둔다. 두 앱 라우팅 테이블의 기본 경로는 NAT다. 같은 리전의 S3는 더 구체적인 접두사 경로로 게이트웨이 엔드포인트를 이용한다. |
 | DB | `10.42.20.0/24` / `10.42.21.0/24` | 두 서브넷으로 [DB 서브넷 그룹](https://docs.aws.amazon.com/AmazonRDS/latest/UserGuide/USER_VPC.WorkingWithRDSInstanceinaVPC.html)을 만들고 실제 DB는 A에 한 대만 둔다. VPC 내부 경로만 두고 `publicly_accessible = false`로 설정한다. |
 
 스터디의 앱과 DB가 공유하던 사설 서브넷을 나누면 DB에서 인터넷으로 나가는 기본 경로 자체를 없앨 수 있다. [NAT 한 개를 공유](https://docs.aws.amazon.com/vpc/latest/userguide/nat-gateway-basics.html)하면 C의 외부 통신에 AZ 간 전송료가 생길 수 있고 A 장애 시 C에서도 외부 API 호출과 새 서버 초기화가 실패할 수 있다.
@@ -60,13 +65,29 @@ flowchart TB
 
 | 전용 보안 그룹 | 인바운드 | 새 연결에 허용할 아웃바운드 |
 | --- | --- | --- |
-| `sg-alb` | 인터넷 TCP 443. 노트북 사용 시 TCP 8443을 추가하고 가능한 경우 워커 출발지로 제한 | `sg-app` TCP 8000으로 요청과 상태 검사 |
-| `sg-app` | `sg-alb` TCP 8000만 | `sg-db` TCP 5432, 외부 HTTPS TCP 443. S3 트래픽은 엔드포인트 경로를 따른다. |
+| `sg-alb` | 인터넷 TCP 443. 노트북 사용 시 TCP 8443을 추가하고 가능한 경우 워커 출발지로 제한 | `sg-app` TCP 8000과 `sg-monitor` TCP 3000으로 요청과 상태 검사 |
+| `sg-app` | `sg-alb`와 `sg-monitor`의 TCP 8000만 | `sg-db` TCP 5432, 외부 HTTPS TCP 443. S3 트래픽은 엔드포인트 경로를 따른다. |
+| `sg-monitor` | `sg-alb` TCP 3000만 | `sg-app` TCP 8000으로 `/metrics` 수집, 외부 HTTPS TCP 443 |
 | `sg-db` | `sg-app` TCP 5432만 | 별도 신규 송신 규칙 없음 |
 
 - [SG 참조](https://docs.aws.amazon.com/vpc/latest/userguide/security-group-rules.html)는 단계마다 독립적이다. ALB가 DB에 직접 연결할 수 없다. 같은 VPC의 다른 서버도 `sg-app`이 없으면 DB에 들어가지 못한다. 이 SG를 무관한 인스턴스에 붙일 권한도 제한한다.
 - 기본 전체 송신 규칙을 제거한다. 응답은 상태 추적으로 허용한다. SSH 22, 배스천, 고정 앱 IP는 필요 없다. 운영자는 MFA 후 Session Manager로 접속하고 배포는 SSM Run Command를 쓴다.
 - NAT에는 SG를 연결할 수 없다. TCP 443 허용만으로 목적지 도메인은 제한되지 않는다. 기존 송신 프록시를 제거하므로 앱은 제공사 주소를 고정하고 사용자 입력 URL과 임의 리다이렉트를 막는다. 네트워크 수준의 도메인 제한이 필수인 자료는 별도 통제를 마련하기 전까지 사용하지 않는다.
+
+### 모니터링 서버를 따로 두는 이유
+
+앱 서버 안에 Prometheus와 Grafana를 함께 띄우면 두 가지 문제가 생긴다.
+
+- **Grafana 장애가 API 중단으로 번진다.** ASG는 [연결된 로드밸런서 중 하나라도 비정상으로 보고하면](https://docs.aws.amazon.com/autoscaling/ec2/userguide/attach-load-balancer-asg.html) 서버를 교체한다. Grafana만 멈춰도 정상인 FastAPI까지 서버째 지워진다.
+- **앱이 여러 대면 수치가 나뉜다.** 서버마다 Prometheus가 따로 떠서 자기 서버의 수치만 저장한다. `monitor` 도메인에 접속할 때마다 다른 서버의 화면이 나올 수 있다.
+
+그래서 다음과 같이 나눈다.
+
+1. ASG에는 `tg-app`만 연결한다. `tg-grafana`에는 모니터링 서버 한 대만 등록한다.
+2. Prometheus는 EC2 태그로 앱 서버를 찾아 사설 IP의 `/metrics`를 수집한다. 앱이 늘거나 교체돼도 설정을 고치지 않는다.
+3. IAM 역할을 나눈다. 모니터링 역할에는 `ec2:DescribeInstances`와 Grafana 관리자 암호 읽기를 허용하고, DB와 문서 버킷 권한은 주지 않는다. 앱 역할은 Grafana 암호를 읽을 수 없다.
+4. 모니터링 서버는 한 대라서 멈추면 그래프를 볼 수 없지만 API는 계속 동작한다. 컨테이너는 Docker 재시작 정책으로 복구하고, `tg-grafana`의 비정상 상태는 CloudWatch 경보로 알린다.
+5. 수치는 모니터링 서버의 디스크에 3일간 보관한다. `dev/`를 매일 삭제하면 수치도 함께 사라진다. 대시보드는 코드로 관리하므로 다시 만들어진다.
 
 ## 2. 24개 학습 항목을 어디에 쓰는가
 
@@ -91,7 +112,7 @@ flowchart TB
 1. **크기 선택** — Amazon Linux 2023 x86_64에 Docker와 FastAPI 프로세스 1개만 둔다. [T3 사양](https://aws.amazon.com/ec2/instance-types/t3/)상 `t3.nano`와 `t3.micro`는 모두 2 vCPU지만 메모리와 CPU 기준 성능이 다르다. 임베딩 모델 로딩, 대량 OCR, 이미지 빌드는 앱에서 제외한다. DB 연결 풀은 인스턴스당 소수로 제한한다.
 2. **축소 시험** — `t3.nano`로 더 줄이려면 부팅, 이미지 교체, SSM 접속, 동시 질문 5건을 포함해 30분간 시험한다. 제안 기준은 OOM과 비정상 재시작 0회, 호스트 가용 메모리 최저 100 MiB 이상, 상태 검사 실패 0회다. 하나라도 실패하거나 아직 측정 전이면 `t3.micro`를 쓴다. CPU 크레딧과 긴 요청의 대기 시간도 비교한다.
 3. **새 서버 시작** — Launch Template 버전, AMI와 앱 이미지 다이제스트를 고정한다. 암호화한 gp3 8GB 루트 볼륨은 종료 시 삭제한다. IMDSv2를 강제하고 컨테이너에서 인스턴스 역할이 필요할 때만 hop limit을 2로 둔다. EC2의 CPU 크레딧은 `standard`로 시작한다.
-4. **확장과 장애** — ASG의 최소·희망·최대는 1·1·3이다. `instance` 유형 Target Group을 ASG에 연결하고 [ELB 상태 검사](https://docs.aws.amazon.com/autoscaling/ec2/userguide/health-checks-overview.html)를 활성화한다. 초기 유예 300초와 준비 시간 180초를 부팅 실측으로 조정한다. CPU 크레딧이 소진되면 CPU 사용률만으로 대기를 파악하기 어렵다. 부하 시험으로 대상당 요청 수와 응답 시간을 측정한 뒤 확장 기준을 정한다. 발표 중 교체에 대비할 때만 최소·희망을 2로 올린 후 두 AZ의 정상 대상을 확인하고, 발표가 끝나면 1로 복귀한다.
+4. **확장과 장애** — ASG의 최소·희망·최대는 1·1·3이다. `instance` 유형의 앱 Target Group(`tg-app`)만 ASG에 연결하고 [ELB 상태 검사](https://docs.aws.amazon.com/autoscaling/ec2/userguide/health-checks-overview.html)를 활성화한다. 초기 유예 300초와 준비 시간 180초를 부팅 실측으로 조정한다. CPU 크레딧이 소진되면 CPU 사용률만으로 대기를 파악하기 어렵다. 부하 시험으로 대상당 요청 수와 응답 시간을 측정한 뒤 확장 기준을 정한다. 발표 중 교체에 대비할 때만 최소·희망을 2로 올린 후 두 AZ의 정상 대상을 확인하고, 발표가 끝나면 1로 복귀한다.
 5. **상태 검사** — ALB는 HTTPS 8000의 `/health`에서 앱 자체의 200 응답을 본다. `/ready`는 DB와 스키마까지 따로 검사한다. DB 장애로 모든 앱이 연쇄 교체되지 않도록 의존성 실패 시 앱이 해당 요청에 503을 반환한다. [모든 대상이 비정상일 때도 ALB가 요청을 보낼 수 있다](https://docs.aws.amazon.com/elasticloadbalancing/latest/application/target-group-health-checks.html). [ALB는 HTTPS 대상의 인증서를 검증하지 않으므로](https://docs.aws.amazon.com/elasticloadbalancing/latest/application/load-balancer-target-groups.html) 대상 등록 권한과 SG를 엄격히 제한한다.
 
 ### 데이터와 모델 경계
@@ -113,13 +134,13 @@ FastAPI는 작업 ID와 `202 Accepted`를 돌려준다. RDS에 등록된 작업�
 
 ## 3. 4주 개발과 발표 전후 7일의 비용
 
-아래는 **35일 프로젝트 총액**이다. 서울 `t3.micro` 한 대 기준으로 개발일 28일 모두 한 시간씩 코딩하면 **58,126원**, 두 시간씩 코딩하면 **64,845원**이다. 열네 번씩 섞으면 **61,486원**이다. 시연 7일은 한 번만 더한다.
+아래는 **35일 프로젝트 총액**이다. 세부 금액과 산식은 전환 목표인 서울 기준이며, 먼저 배포할 시드니의 총액은 표의 마지막 열에 있다. 서울에서 앱과 모니터링에 `t3.micro`를 한 대씩 쓰는 기준으로 개발일 28일 모두 한 시간씩 코딩하면 **62,977원**, 두 시간씩 코딩하면 **70,343원**이다. 열네 번씩 섞으면 **66,660원**이다. 시연 7일은 한 번만 더한다. RDS와 워커 인증을 계속 켠 조건이므로 `enable_rds = false`로 개발하는 날은 이보다 적게 든다.
 
 | 하루 코딩 시간 | 개발 28일 | 시연 168시간 | 공통 비용·예비비 | 서울 합계 | 시드니 합계 |
 | --- | ---: | ---: | ---: | ---: | ---: |
-| 1시간 | 12,090원 | 40,315원 | 5,722원 | **58,126원** | **59,500원** |
-| 1시간과 2시간을 각 14일 | 15,449원 | 40,315원 | 5,722원 | **61,486원** | **62,946원** |
-| 2시간 | 18,809원 | 40,315원 | 5,722원 | **64,845원** | **66,392원** |
+| 1시간 | 13,060원 | 44,196원 | 5,722원 | **62,977원** | **64,438원** |
+| 1시간과 2시간을 각 14일 | 16,743원 | 44,196원 | 5,722원 | **66,660원** | **68,213원** |
+| 2시간 | 20,426원 | 44,196원 | 5,722원 | **70,343원** | **71,989원** |
 
 개발·시연·공통 비용의 세부 열은 서울 기준이다. 합계는 원 단위 반올림 전 금액을 더했다. 시연 열에는 공통 비용을 제외한 7일간의 사용료만 담았다. 이전의 1주 단독 추정에는 RDS 저장소 한 달치와 예비비가 포함됐다. 이번에는 매일 개발 DB까지 삭제하므로 저장소를 사용 시간에 비례해 계산했다.
 
@@ -132,20 +153,22 @@ FastAPI는 작업 ID와 `202 Accepted`를 돌려준다. RDS에 등록된 작업�
 | 1시간 | 28 + 168 = 196시간 | 28 × 1.5 + 168 = 210시간 | 28 × 2 + 168 = 224시간 |
 | 2시간 | 56 + 168 = 224시간 | 28 × 2.5 + 168 = 238시간 | 28 × 3 + 168 = 252시간 |
 
-- 하루 1~2시간 안에 **생성부터 삭제 완료까지** 끝낸다고 가정하면 서울 총액은 **52,756~59,475원**이다. 첫 실습 때 각 리소스가 실제로 존재한 시간을 기록한다.
-- 매일 90분씩 코딩하고 생성·삭제 30분을 포함해 정확히 2시간에 끝내면 서울에서 **59,475원**이다. 2시간을 조금이라도 넘기는 날에는 NAT와 ALB가 각각 다음 시간 단위로 넘어갈 수 있다.
-- 시연 전후 준비와 정리에 4시간을 더 쓰고 발표 중 앱 한 대를 4시간 추가하면 서울 총액은 **59,178~65,898원**이다.
-- 평일 20일만 개발하고 시연 7일을 유지하면 기본 조건에서 **54,672~59,471원**이다.
+- 하루 1~2시간 안에 **생성부터 삭제 완료까지** 끝낸다고 가정하면 서울 총액은 **57,283~64,649원**이다. 첫 실습 때 각 리소스가 실제로 존재한 시간을 기록한다.
+- 매일 90분씩 코딩하고 생성·삭제 30분을 포함해 정확히 2시간에 끝내면 서울에서 **64,649원**이다. 2시간을 조금이라도 넘기는 날에는 NAT와 ALB가 각각 다음 시간 단위로 넘어갈 수 있다.
+- 시연 전후 준비와 정리에 4시간을 더 쓰고 발표 중 앱 한 대를 4시간 추가하면 서울 총액은 **64,122~71,487원**이다.
+- 평일 20일만 개발하고 시연 7일을 유지하면 기본 조건에서 **59,246~64,507원**이다.
 - NAT, ALB, 공인 IPv4 3개만 서울에서 730시간 유지하면 약 **116,234원**이다. ASG 대수만 0으로 줄여서는 이 비용을 막을 수 없다.
 
-### EC2 선택에 따른 35일 총액
+### 앱 EC2 선택에 따른 35일 총액
 
-| EC2 종류 | 구조와 메모리 | 서울 시간당 달러 | 1시간씩 코딩 | 2시간씩 코딩 |
+모니터링 서버는 모든 행에서 `t3.micro` 한 대다.
+
+| 앱 EC2 종류 | 구조와 메모리 | 서울 시간당 달러 | 1시간씩 코딩 | 2시간씩 코딩 |
 | --- | --- | ---: | ---: | ---: |
-| `t3.nano` | x86_64 · 0.5 GiB | 0.0065 | 55,874원 | 62,293원 |
-| **`t3.micro`** | **x86_64 · 1 GiB** | **0.0130** | **58,126원** | **64,845원** |
-| `t3.small` | x86_64 · 2 GiB | 0.0260 | 62,631원 | 69,950원 |
-| `t4g.micro` | ARM64 · 1 GiB | 0.0104 | 57,225원 | 63,824원 |
+| `t3.nano` | x86_64 · 0.5 GiB | 0.0065 | 60,725원 | 67,790원 |
+| **`t3.micro`** | **x86_64 · 1 GiB** | **0.0130** | **62,977원** | **70,343원** |
+| `t3.small` | x86_64 · 2 GiB | 0.0260 | 67,481원 | 75,448원 |
+| `t4g.micro` | ARM64 · 1 GiB | 0.0104 | 62,076원 | 69,322원 |
 
 `t3.micro`는 기존 스터디의 x86_64 환경을 유지한다. `t3.nano`로 내리면 35일 동안 약 2,300~2,600원을 더 아끼지만 호스트 메모리는 절반으로 줄어든다. 한 주 연속 시연을 우선해 `micro`를 기본값으로 둔다.
 
@@ -157,19 +180,20 @@ FastAPI는 작업 ID와 `202 Accepted`를 돌려준다. RDS에 등록된 작업�
 | --- | --- | --- |
 | NAT·ALB | NAT 시간당 $0.059, ALB 시간당 $0.0225, 워커 인증용 신뢰 저장소 1개 시간당 $0.005 | ALB $0.0252, 신뢰 저장소 $0.0056 |
 | 네트워크 사용량 | [공인 IPv4](https://aws.amazon.com/vpc/pricing/) 3개 각 시간당 $0.005, 평균 0.1 LCU × $0.008, NAT 처리량 총 5GB × $0.059 | 동일 |
-| 앱 | [EC2](https://aws.amazon.com/ec2/pricing/on-demand/) `t3.micro` 시간당 $0.013, [EBS gp3](https://aws.amazon.com/ebs/pricing/) 8GB × 월 $0.0912/GB | $0.0132, $0.096/GB |
+| 앱·모니터링 각 1대 | [EC2](https://aws.amazon.com/ec2/pricing/on-demand/) `t3.micro` 시간당 $0.013, [EBS gp3](https://aws.amazon.com/ebs/pricing/) 8GB × 월 $0.0912/GB | $0.0132, $0.096/GB |
 | DB | [RDS PostgreSQL](https://aws.amazon.com/rds/postgresql/pricing/) `db.t4g.micro` Single-AZ 시간당 $0.025, gp3 20GB × 월 $0.131/GB, [Secrets Manager](https://aws.amazon.com/secrets-manager/pricing/) 1개 월 $0.40 | gp3 $0.138/GB |
 | 35일 유지 | [Route 53](https://aws.amazon.com/route53/pricing/) 기본 호스팅 영역 1개 × 2개 청구월 × $0.50, [ECR](https://aws.amazon.com/ecr/pricing/) 평균 1GB × 월 $0.10, [S3](https://aws.amazon.com/s3/pricing/) 평균 2GB × 월 $0.025/GB | 동일 |
 | 기타 사용료 예비비 | 전체 기간 $2. 로그, 경보, SNS, 요청, AZ 간 전송, 소량의 백업 등에 배정 | 동일 가정 |
 
-아래 식에서 `P`는 EC2 시간당 단가, `X`는 ASG가 기본 1대 외에 사용한 추가 대수 × 시간이다. 기본 표는 `X = 0`이다. 신뢰 저장소와 DB 시크릿은 예산상 올림한 시간 `N`을 사용한다. EBS와 [RDS 저장소](https://docs.aws.amazon.com/AmazonRDS/latest/UserGuide/User_DBInstanceBilling.html)는 시간 비례로 근사했다.
+아래 식에서 `P`는 EC2 시간당 단가, `X`는 ASG가 기본 1대 외에 사용한 추가 대수 × 시간이다. 기본 표는 `X = 0`이다. 모니터링 서버는 앱 대수와 관계없이 `H`시간 동안 한 대만 쓴다. 신뢰 저장소와 DB 시크릿은 예산상 올림한 시간 `N`을 사용한다. EBS와 [RDS 저장소](https://docs.aws.amazon.com/AmazonRDS/latest/UserGuide/User_DBInstanceBilling.html)는 시간 비례로 근사했다.
 
 ```text
 서울 공통 비용(USD) = 2 × 0.50 + (0.10 + 2 × 0.025) × 35 × 24 ÷ 730 + 5 × 0.059 + 2
 올림 비용(USD) = N × (0.059 + 0.0225 + 0.005 + 0.40 ÷ 730)
 시간 비례 비용(USD) = H × (3 × 0.005 + 0.1 × 0.008 + 0.025 + 20 × 0.131 ÷ 730)
 앱 비용(USD) = (H + X) × (P + 8 × 0.0912 ÷ 730)
-예상액(원) = (공통 비용 + 올림 비용 + 시간 비례 비용 + 앱 비용) × 1,500 × 1.1
+모니터링 비용(USD) = H × (0.013 + 8 × 0.0912 ÷ 730)
+예상액(원) = (공통 비용 + 올림 비용 + 시간 비례 비용 + 앱 비용 + 모니터링 비용) × 1,500 × 1.1
 ```
 
 예비비는 지출 상한이 아니다. 잔여 EIP·스냅샷, 추가 공인 IP, RDS CPU 초과 크레딧, 대량 전송, 로그와 환율에 따라 증가할 수 있다. 도메인 구입비, 외부 LLM·임베딩 사용료, Vercel 요금, 노트북 전기료는 제외했다.
@@ -182,7 +206,7 @@ FastAPI는 작업 ID와 `202 Accepted`를 돌려준다. RDS에 등록된 작업�
 | --- | --- | --- |
 | `bootstrap/` | 팀 공용으로 유지 | 암호화·버전 관리·공개 차단을 적용한 [S3 원격 상태와 잠금](https://developer.hashicorp.com/terraform/language/backend/s3), GitHub OIDC, 예산 알림 |
 | `shared/` | 프로젝트 기간 유지 | VPC·서브넷·IGW, 라우팅 테이블, S3 엔드포인트, 전용 SG, Route 53 영역과 ACM 검증 레코드, 인증서, 문서 버킷, ECR, Parameter Store, SNS, 로그 그룹 |
-| `dev/` | 매일 생성·삭제 | NAT와 EIP, 앱 기본 경로, ALB와 리스너·신뢰 저장소·Target Group, 서비스 Alias, ASG·Launch Template·EC2·루트 EBS, 실습 RDS와 관리형 시크릿, 환경 경보 |
+| `dev/` | 매일 생성·삭제 | NAT와 EIP, 앱 기본 경로, ALB와 리스너·신뢰 저장소·Target Group, 서비스 Alias, ASG·Launch Template·EC2·루트 EBS, 모니터링 EC2와 루트 EBS, 실습 RDS와 관리형 시크릿, 환경 경보 |
 | `demo/` | 발표 전후 7일 | 같은 모듈로 만든 시연 전용 환경과 보호된 DB. 일일 삭제 역할이 접근할 수 없도록 상태 키와 배포 권한을 분리한다. |
 
 **한 번에 한 환경만 가동한다.** 같은 앱 라우팅 테이블의 기본 경로와 서비스 Alias를 두 상태가 동시에 관리하지 않도록 전환 전에 기존 환경이 비었는지 확인한다. 배포와 삭제 작업은 같은 동시 실행 그룹에서 직렬화한다. 매일 인증서와 호스팅 영역을 다시 만들지 않는다.
@@ -197,8 +221,8 @@ FastAPI는 작업 ID와 `202 Accepted`를 돌려준다. RDS에 등록된 작업�
 ### 배포와 시연
 
 - **인프라** — PR에서 `fmt`, `validate`, `plan`으로 삭제·교체를 확인한다. 배포용 `apply`는 `main`의 `push`에서 보호된 환경을 통해 실행한다. 일일 실습의 생성·삭제는 별도 개발 환경에만 허용하고 시연 중에는 실행을 차단한다. GitHub OIDC 역할은 저장소·브랜치 또는 환경별로 제한한다.
-- **앱** — 백엔드는 `linux/amd64` 이미지를 ECR에 올리고 검증한 다이제스트를 Parameter Store에 기록한다. 새 서버도 같은 값을 읽는다. 가동 중에는 [SSM Run Command](https://docs.aws.amazon.com/systems-manager/latest/userguide/run-command.html)로 순차 배포한다. 오류 시 직전 다이제스트를 복원하고 재배포한다. 프론트는 Vercel에서 같은 API 도메인을 사용한다.
-- **운영** — CloudWatch에서 정상 대상 0개, 대상 5xx, RDS 여유 저장 공간, CPU 크레딧을 관찰한다. 경보는 SNS 이메일로 보낸다. 앱 로그는 요청 ID·지연·오류 코드만 14일 보관한다. 35일 누계와 월별 청구를 구분하고 [AWS Budgets](https://docs.aws.amazon.com/cost-management/latest/userguide/budgets-managing-costs.html)에서 월별 예상 지출의 실사용 50%·80%, 예측 100%를 알린다. 알림은 지연될 수 있으므로 매일 잔여 자원을 확인한다.
+- **앱** — 백엔드는 `linux/amd64` 이미지를 ECR에 올리고 검증한 다이제스트를 Parameter Store에 기록한다. 새 서버도 같은 값을 읽는다. 가동 중에는 [SSM Run Command](https://docs.aws.amazon.com/systems-manager/latest/userguide/run-command.html)로 순차 배포한다. 오류 시 직전 다이제스트를 복원하고 재배포한다. 모니터링 서버는 앱과 별도로 배포하고 롤백한다. 프론트는 Vercel에서 같은 API 도메인을 사용한다.
+- **운영** — CloudWatch에서 앱과 Grafana의 정상 대상 0개, 대상 5xx, RDS 여유 저장 공간, CPU 크레딧을 관찰한다. 경보는 SNS 이메일로 보낸다. 앱 로그는 요청 ID·지연·오류 코드만 14일 보관한다. 35일 누계와 월별 청구를 구분하고 [AWS Budgets](https://docs.aws.amazon.com/cost-management/latest/userguide/budgets-managing-costs.html)에서 월별 예상 지출의 실사용 50%·80%, 예측 100%를 알린다. 알림은 지연될 수 있으므로 매일 잔여 자원을 확인한다.
 - **시연 종료** — 시연 시작과 종료 시각을 미리 기록한다. 168시간 동안 자동 종료를 막는다. 종료 후에는 보존할 데이터를 백업하고 복구 가능 여부를 확인한다. 시연 DB의 삭제 방지 해제와 [최종 스냅샷 생성](https://docs.aws.amazon.com/AmazonRDS/latest/UserGuide/USER_DeleteInstance.html)을 별도 계획으로 검토한 뒤 시연 환경을 정리한다. [RDS 임시 정지](https://docs.aws.amazon.com/AmazonRDS/latest/UserGuide/USER_StopInstance.html)는 7일 뒤 자동 재시작되며 저장소 비용이 남는다. 스냅샷과 공용 저장소의 보관 기한도 정한다.
 
 ## 5. 첫 리허설에서 검증할 것
@@ -206,5 +230,6 @@ FastAPI는 작업 ID와 `202 Accepted`를 돌려준다. RDS에 등록된 작업�
 - [ ] 배포 계정의 허용 리전, T3 제공 AZ, RDS 엔진·pgvector 지원, 도메인 위임과 ACM 검증을 확인한다.
 - [ ] React에서 HTTPS로 `/health`를 호출한다. ALB 이외의 앱 진입, 앱 SG 외부의 DB 연결, SSH, 앱 역할의 마스터 시크릿 조회는 모두 거부돼야 한다.
 - [ ] 앱을 1→3→1대로 조절해 대상 등록·해제, 세션과 작업 상태, 이미지 롤백을 확인한다. DB 장애 시 앱은 503을 반환하되 ASG가 앱을 전부 교체하지 않아야 한다.
+- [ ] Grafana를 중지해도 앱 서버가 교체되지 않고 `api` 응답이 유지되는지 확인한다. 앱을 3대로 늘렸을 때 세 서버의 수치가 한 대시보드에 모두 보여야 한다.
 - [ ] 같은 질문을 두 권한으로 시험한다. 미등록 노트북과 만료된 작업은 거부하고, 워커 오프라인 시 로컬 전용 자료의 외부 임베딩·생성 요청은 모두 0건이어야 한다.
 - [ ] 개발용 삭제 후 재생성해 버킷·이미지·시크릿 경계, DB 초기화와 첫 검색을 확인한다. 실제 NAT·ALB 사용 시간, 메모리와 청구 내역으로 예산을 보정한다.

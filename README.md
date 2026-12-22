@@ -6,7 +6,7 @@
 ![Frontend](https://img.shields.io/badge/Frontend-Vercel-000000?logo=vercel&logoColor=white)
 ![CI/CD](https://img.shields.io/badge/Auth-GitHub%20OIDC-2088FF?logo=githubactions&logoColor=white)
 
-**KORUS** 프로젝트의 클라우드 인프라(Terraform IaC), 3종 커스텀 도메인 라우팅, 멀티 컨테이너(`FastAPI + Prometheus + Grafana`) 무중단·자동 배포 체계를 관리하는 저장소입니다.
+**KORUS** 프로젝트의 클라우드 인프라(Terraform IaC), 3종 커스텀 도메인 라우팅, 앱 서버(`FastAPI`)와 모니터링 서버(`Prometheus + Grafana`)의 자동 배포 체계를 관리하는 저장소입니다.
 
 본격적인 비즈니스(RAG) API 개발에 앞서 **3개 저장소(`korus-infra` · `korus-backend` · `korus-frontend`) 분리 환경**에서 커스텀 도메인(HTTPS), 자동 배포, 실시간 모니터링 대시보드, 일일 비용 통제 파이프라인까지 선행 구축합니다.
 
@@ -48,6 +48,8 @@ flowchart TB
         subgraph app_net["Private App Subnets (10.42.10.0/24 · 10.42.11.0/24)"]
             subgraph asg["Auto Scaling Group (t3.micro · 1~3대 · sg-app)"]
                 fastapi["FastAPI 컨테이너 (:8000)"]
+            end
+            subgraph monhost["모니터링 EC2 (t3.micro · 1대 · sg-monitor)"]
                 prom["Prometheus 컨테이너 (:9090 내부 전용)"]
                 graf["Grafana 컨테이너 (:3000)"]
             end
@@ -78,11 +80,14 @@ flowchart TB
     fastapi -->|"HTTPS 443"| s3ep
     s3ep --> s3
     asg -->|"외부 LLM API · ECR API · SSM"| nat
+    monhost -->|"이미지 · AWS API · SSM"| nat
     operator -->|"SSH 22 없음 (SSM 접속)"| ssm
     ssm -->|"Run Command 배포 / 터널"| asg
+    ssm -->|"Run Command 배포 / 터널"| monhost
     gha -->|"OIDC 단기 자격 증명"| ecr
     gha -->|"OIDC 배포 트리거"| ssm
     asg --> cw
+    monhost --> cw
 
     classDef client fill:#f3f4f6,stroke:#4b5563,color:#111827
     classDef edge fill:#dbeafe,stroke:#2563eb,color:#1e3a8a
@@ -107,7 +112,9 @@ IP 대역(CIDR)이 아닌 **직전 단계의 보안 그룹 ID만 참조**해 인
 flowchart LR
     inet["인터넷 (HTTPS 443)"] -->|"TCP 443"| sgalb["sg-alb (Public ALB)"]
     sgalb -->|"api.domain → TCP 8000"| sgapp["sg-app (Private EC2 ASG)"]
-    sgalb -->|"monitor.domain → TCP 3000"| sgapp
+    sgalb -->|"monitor.domain → TCP 3000"| sgmon["sg-monitor (Private 모니터링 EC2)"]
+    sgmon -->|"/metrics 수집 · TCP 8000"| sgapp
+    sgmon -->|"TCP 443 (NAT)"| out
     sgapp -->|"TCP 5432 (TLS)"| sgdb["sg-db (Isolated RDS)"]
     sgapp -->|"TCP 443 (NAT / S3 Endpoint)"| out["AWS API · 외부 LLM API"]
 
@@ -116,11 +123,12 @@ flowchart LR
     classDef db fill:#fee2e2,stroke:#dc2626,color:#7f1d1d
 
     class sgalb pub
-    class sgapp app
+    class sgapp,sgmon app
     class sgdb db
 ```
 
 * **서브넷 3계층 분리**: `DB` 서브넷 라우팅 테이블에는 인터넷·NAT 경로 자체를 두지 않아 외부 유출 경로를 원천 차단합니다.
+* **모니터링 서버 분리**: Prometheus·Grafana를 앱 ASG 밖의 전용 서버에 둬 Grafana 장애로 앱 서버가 교체되지 않게 하고, 앱이 여러 대여도 수치를 한곳에 모읍니다.
 * **SSH 키 제로**: 배스천 호스트나 `.pem` 키 없이 **AWS SSM Session Manager**와 **SSM Run Command**로만 접근·배포합니다.
 * **비밀값 격리**: Terraform State에 비밀번호나 API 키가 남지 않도록 비밀값 본문은 CLI로 `SSM Parameter Store (SecureString)`에 주입하고, RDS 마스터 시크릿(`Secrets Manager`)은 앱 EC2 역할에서 조회할 수 없게 분리합니다.
 
@@ -133,7 +141,7 @@ flowchart LR
 ```mermaid
 flowchart LR
     B["1. bootstrap/ (계정 공용) — State S3 · OIDC · Budgets"] --> S["2. shared/ (35일 유지) — VPC · SG · Route 53/ACM · S3 · ECR · SSM"]
-    S --> D["3. dev/ (일일 생성·삭제) — NAT+EIP · ALB · ASG(3컨테이너) · RDS(off)"]
+    S --> D["3. dev/ (일일 생성·삭제) — NAT+EIP · ALB · 앱 ASG · 모니터링 EC2 · RDS(off)"]
     S --> M["4. demo/ (발표 7일 연속) — 동일 모듈 · 별도 State · 삭제 보호/백업"]
 
     classDef perm fill:#e0e7ff,stroke:#4f46e5,color:#1e1b4b
@@ -156,7 +164,7 @@ flowchart LR
 | 저장소 | PR 검증 (CI) | `main` 반영 (CD) | 인증 수단 |
 | :--- | :--- | :--- | :--- |
 | **`korus-infra`** | `terraform fmt` · `validate` · `plan` 코멘트 | `shared/` 반영 및 `dev/` · `demo/` 환경 워크플로 제어 | GitHub OIDC (`infra-plan`, `infra-*-apply`) |
-| **`korus-backend`** | Lint · Test · Docker 빌드 검사 | `FastAPI` 이미지 **ECR 푸시** + `Prometheus/Grafana` 번들 반영 → **SSM Run Command 3컨테이너 배포 및 실패 시 자동 롤백** | GitHub OIDC (`backend-deploy`) |
+| **`korus-backend`** | Lint · Test · Docker 빌드 검사 | `FastAPI` 이미지 **ECR 푸시** + `Prometheus/Grafana` 번들 반영 → **SSM Run Command로 앱·모니터링 서버별 배포 및 실패 시 자동 롤백** | GitHub OIDC (`backend-deploy`) |
 | **`korus-frontend`** | Prettier · `oxlint` · Vitest · Vite 빌드 | `vercel build --prod` → `vercel deploy --prebuilt --prod` (`app.<domain>`) | `VERCEL_TOKEN` (Repo Secret) |
 
 ---
@@ -168,7 +176,7 @@ korus-infra/
 ├── bootstrap/             # [INFRA-002] 원격 State S3, GitHub OIDC Provider, AWS Budgets
 ├── shared/                # [INFRA-003~005] VPC, SG 체이닝, Route 53/ACM, S3, ECR, SSM, OIDC 역할
 ├── modules/
-│   └── env_stack/         # [INFRA-006~008] dev·demo 공통 모듈 (NAT, ALB, RDS 토글, Docker Compose ASG)
+│   └── env_stack/         # [INFRA-006~008] dev·demo 공통 모듈 (NAT, ALB, RDS 토글, 앱 ASG, 모니터링 EC2)
 ├── dev/                   # [INFRA-009] 일일 생성·삭제 개발 환경 루트 상태
 ├── demo/                  # [INFRA-009] 발표 7일 연속 운영 환경 루트 상태 (삭제 보호)
 ├── scripts/               # [INFRA-001, 009, 010] 사전 점검, 잔여 과금 리소스 확인, SSM 배포·롤백 스크립트
