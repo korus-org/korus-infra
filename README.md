@@ -26,6 +26,13 @@
 
 ## 🏗️ 전체 시스템 아키텍처
 
+![프라이빗 서브넷과 SG 체이닝을 보여 주는 KORUS 인프라 아키텍처](docs/images/korus-architecture.svg)
+
+설계 기준 다이어그램이며 Terraform 구현 전입니다. 발표 자료에는 [PNG 파일](docs/images/korus-architecture.png)을 씁니다.
+
+<details>
+<summary>Mermaid 상세 흐름도 (배포·관측 경로 포함)</summary>
+
 ```mermaid
 flowchart TB
     subgraph clients["사용자 및 배포 파이프라인"]
@@ -101,6 +108,8 @@ flowchart TB
     class rds,s3,ecr,s3ep storage
     class ssm,cw sec
 ```
+
+</details>
 
 ---
 

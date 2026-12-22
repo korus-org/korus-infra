@@ -1,0 +1,177 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1800" height="1210" viewBox="0 0 1800 1210" font-family="Pretendard, 'Malgun Gothic', 'Apple SD Gothic Neo', 'Segoe UI', sans-serif">
+<defs><marker id="a-web" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="11" markerHeight="11" markerUnits="userSpaceOnUse" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#2563eb"/></marker><marker id="a-sg" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="11" markerHeight="11" markerUnits="userSpaceOnUse" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#059669"/></marker><marker id="a-mon" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="11" markerHeight="11" markerUnits="userSpaceOnUse" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#7c3aed"/></marker><marker id="a-db" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="11" markerHeight="11" markerUnits="userSpaceOnUse" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#dc2626"/></marker><marker id="a-out" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="11" markerHeight="11" markerUnits="userSpaceOnUse" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#64748b"/></marker><marker id="a-s3" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="11" markerHeight="11" markerUnits="userSpaceOnUse" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#b45309"/></marker><filter id="sh" x="-10%" y="-10%" width="120%" height="130%"><feDropShadow dx="0" dy="3" stdDeviation="4" flood-color="#0f172a" flood-opacity="0.08"/></filter></defs>
+<rect x="0" y="0" width="1800" height="1210" rx="0" fill="#f8fafc" stroke="none" />
+<text x="40" y="52" font-size="30" fill="#0f172a" font-weight="800" text-anchor="start">KORUS RAG 인프라 아키텍처</text>
+<text x="40" y="82" font-size="15" fill="#64748b" font-weight="400" text-anchor="start">프라이빗 서브넷 + 보안 그룹(SG) 체이닝  ·  설계 기준도 (Terraform 구현 전 · docs/rag-infrastructure.md)</text>
+<rect x="280" y="108" width="1230" height="822" rx="18" fill="none" stroke="#94a3b8" stroke-width="1.5"/>
+<text x="300" y="134" font-size="14" fill="#475569" font-weight="700" text-anchor="start">AWS  ·  ap-southeast-2 시드니 (이후 서울 전환)</text>
+<rect x="310" y="150" width="900" height="760" rx="16" fill="#ffffff" stroke="#6366f1" stroke-width="2"/>
+<text x="330" y="177" font-size="15" fill="#4338ca" font-weight="800" text-anchor="start">VPC  10.42.0.0/16  ·  2 AZ (A + C)</text>
+<rect x="330" y="195" width="860" height="180" rx="14" fill="#eff6ff" stroke="#93c5fd" />
+<text x="350" y="220" font-size="13.5" fill="#1d4ed8" font-weight="800" text-anchor="start">PUBLIC SUBNET ×2</text>
+<text x="350" y="239" font-size="12" fill="#3b82f6" font-weight="400" text-anchor="start">10.42.0.0/24 · 10.42.1.0/24</text>
+<rect x="330" y="430" width="860" height="240" rx="14" fill="#ecfdf5" stroke="#6ee7b7" />
+<text x="350" y="454" font-size="13.5" fill="#047857" font-weight="800" text-anchor="start">🔒 PRIVATE APP SUBNET ×2</text>
+<text x="350" y="472" font-size="12" fill="#059669" font-weight="400" text-anchor="start">10.42.10.0/24 · 10.42.11.0/24  ·  공인 IP 없음</text>
+<rect x="330" y="725" width="860" height="165" rx="14" fill="#fef2f2" stroke="#fca5a5" />
+<text x="350" y="750" font-size="13.5" fill="#b91c1c" font-weight="800" text-anchor="start">🔒 ISOLATED DB SUBNET ×2</text>
+<text x="350" y="769" font-size="12" fill="#dc2626" font-weight="400" text-anchor="start">10.42.20.0/24 · 10.42.21.0/24</text>
+<text x="1170" y="750" font-size="13" fill="#b91c1c" font-weight="700" text-anchor="end">인터넷·NAT 라우트 없음</text>
+<rect x="565" y="230" width="310" height="122" rx="12" fill="#ffffff" stroke="#cbd5e1" filter="url(#sh)"/>
+<rect x="579" y="246" width="5" height="18" rx="2" fill="#2563eb" stroke="none" />
+<text x="593" y="260" font-size="15.5" fill="#0f172a" font-weight="700" text-anchor="start">Application Load Balancer</text>
+<text x="593" y="283" font-size="12.5" fill="#475569" font-weight="400" text-anchor="start">HTTPS 443 · ACM *.domain</text>
+<text x="593" y="303" font-size="12.5" fill="#475569" font-weight="400" text-anchor="start">호스트 라우팅 api / monitor</text>
+<text x="593" y="323" font-size="12.5" fill="#475569" font-weight="400" text-anchor="start">/metrics 외부 요청은 403</text>
+<rect x="793" y="218" width="70" height="24" rx="7" fill="#2563eb" stroke="none" />
+<text x="828" y="234.5" font-size="12.5" fill="#ffffff" font-weight="700" text-anchor="middle">sg-alb</text>
+<rect x="970" y="230" width="200" height="100" rx="12" fill="#ffffff" stroke="#cbd5e1" filter="url(#sh)"/>
+<rect x="984" y="246" width="5" height="18" rx="2" fill="#64748b" stroke="none" />
+<text x="998" y="260" font-size="15.5" fill="#0f172a" font-weight="700" text-anchor="start">NAT Gateway</text>
+<text x="998" y="283" font-size="12.5" fill="#475569" font-weight="400" text-anchor="start">AZ A · EIP 1개</text>
+<text x="998" y="303" font-size="12.5" fill="#475569" font-weight="400" text-anchor="start">나가는 연결 전용</text>
+<rect x="400" y="500" width="330" height="150" rx="16" fill="none" stroke="#059669" stroke-width="2.5" stroke-dasharray="8 5"/>
+<rect x="427" y="529" width="290" height="106" rx="12" fill="#ffffff" stroke="#cbd5e1" />
+<rect x="421" y="523" width="290" height="106" rx="12" fill="#ffffff" stroke="#cbd5e1" />
+<rect x="415" y="517" width="290" height="106" rx="12" fill="#ffffff" stroke="#cbd5e1" filter="url(#sh)"/>
+<rect x="429" y="533" width="5" height="18" rx="2" fill="#059669" stroke="none" />
+<text x="443" y="547" font-size="15.5" fill="#0f172a" font-weight="700" text-anchor="start">FastAPI  ·  EC2 t3.micro</text>
+<text x="443" y="570" font-size="12.5" fill="#475569" font-weight="400" text-anchor="start">Auto Scaling Group 1~3대</text>
+<text x="443" y="590" font-size="12.5" fill="#475569" font-weight="400" text-anchor="start">HTTPS :8000 · IMDSv2 · SSH 없음</text>
+<rect x="420" y="488" width="74" height="24" rx="7" fill="#059669" stroke="none" />
+<text x="457" y="504.5" font-size="12.5" fill="#ffffff" font-weight="700" text-anchor="middle">sg-app</text>
+<rect x="875" y="500" width="295" height="150" rx="16" fill="none" stroke="#7c3aed" stroke-width="2.5" stroke-dasharray="8 5"/>
+<rect x="890" y="517" width="265" height="116" rx="12" fill="#ffffff" stroke="#cbd5e1" filter="url(#sh)"/>
+<rect x="904" y="533" width="5" height="18" rx="2" fill="#7c3aed" stroke="none" />
+<text x="918" y="547" font-size="15.5" fill="#0f172a" font-weight="700" text-anchor="start">Prometheus + Grafana</text>
+<text x="918" y="570" font-size="12.5" fill="#475569" font-weight="400" text-anchor="start">전용 EC2 t3.micro 1대</text>
+<text x="918" y="590" font-size="12.5" fill="#475569" font-weight="400" text-anchor="start">Grafana :3000 (로그인 필수)</text>
+<text x="918" y="610" font-size="12.5" fill="#475569" font-weight="400" text-anchor="start">Prometheus :9090 내부 전용</text>
+<rect x="1060" y="488" width="96" height="24" rx="7" fill="#7c3aed" stroke="none" />
+<text x="1108" y="504.5" font-size="12.5" fill="#ffffff" font-weight="700" text-anchor="middle">sg-monitor</text>
+<rect x="400" y="785" width="330" height="90" rx="16" fill="none" stroke="#dc2626" stroke-width="2.5" stroke-dasharray="8 5"/>
+<rect x="415" y="795" width="300" height="70" rx="12" fill="#ffffff" stroke="#cbd5e1" filter="url(#sh)"/>
+<rect x="429" y="811" width="5" height="18" rx="2" fill="#dc2626" stroke="none" />
+<text x="443" y="825" font-size="15.5" fill="#0f172a" font-weight="700" text-anchor="start">RDS PostgreSQL + pgvector</text>
+<text x="443" y="848" font-size="12.5" fill="#475569" font-weight="400" text-anchor="start">Single-AZ · 비공개 · enable_rds 토글</text>
+<rect x="640" y="773" width="66" height="24" rx="7" fill="#dc2626" stroke="none" />
+<text x="673" y="789.5" font-size="12.5" fill="#ffffff" font-weight="700" text-anchor="middle">sg-db</text>
+<rect x="40" y="225" width="200" height="92" rx="12" fill="#ffffff" stroke="#cbd5e1" filter="url(#sh)"/>
+<rect x="54" y="241" width="5" height="18" rx="2" fill="#2563eb" stroke="none" />
+<text x="68" y="255" font-size="15.5" fill="#0f172a" font-weight="700" text-anchor="start">사용자 브라우저</text>
+<text x="68" y="278" font-size="12.5" fill="#475569" font-weight="400" text-anchor="start">app · api · monitor</text>
+<text x="68" y="298" font-size="12.5" fill="#475569" font-weight="400" text-anchor="start">3개 도메인 (HTTPS)</text>
+<rect x="40" y="395" width="200" height="92" rx="12" fill="#ffffff" stroke="#cbd5e1" filter="url(#sh)"/>
+<rect x="54" y="411" width="5" height="18" rx="2" fill="#0f172a" stroke="none" />
+<text x="68" y="425" font-size="15.5" fill="#0f172a" font-weight="700" text-anchor="start">Vercel</text>
+<text x="68" y="448" font-size="12.5" fill="#475569" font-weight="400" text-anchor="start">React + Vite 정적 화면</text>
+<text x="68" y="468" font-size="12.5" fill="#475569" font-weight="400" text-anchor="start">app.domain</text>
+<rect x="40" y="590" width="200" height="112" rx="12" fill="#ffffff" stroke="#cbd5e1" filter="url(#sh)"/>
+<rect x="54" y="606" width="5" height="18" rx="2" fill="#64748b" stroke="none" />
+<text x="68" y="620" font-size="15.5" fill="#0f172a" font-weight="700" text-anchor="start">운영자</text>
+<text x="68" y="643" font-size="12.5" fill="#475569" font-weight="400" text-anchor="start">IAM + MFA</text>
+<text x="68" y="663" font-size="12.5" fill="#475569" font-weight="400" text-anchor="start">Session Manager 접속</text>
+<text x="68" y="683" font-size="12.5" fill="#475569" font-weight="400" text-anchor="start">배스천·SSH 키 없음</text>
+<rect x="40" y="760" width="200" height="112" rx="12" fill="#ffffff" stroke="#cbd5e1" filter="url(#sh)"/>
+<rect x="54" y="776" width="5" height="18" rx="2" fill="#64748b" stroke="none" />
+<text x="68" y="790" font-size="15.5" fill="#0f172a" font-weight="700" text-anchor="start">GitHub Actions</text>
+<text x="68" y="813" font-size="12.5" fill="#475569" font-weight="400" text-anchor="start">OIDC 단기 자격 증명</text>
+<text x="68" y="833" font-size="12.5" fill="#475569" font-weight="400" text-anchor="start">장기 Access Key 없음</text>
+<text x="68" y="853" font-size="12.5" fill="#475569" font-weight="400" text-anchor="start">SSM Run Command 배포</text>
+<rect x="1550" y="225" width="210" height="92" rx="12" fill="#ffffff" stroke="#cbd5e1" filter="url(#sh)"/>
+<rect x="1564" y="241" width="5" height="18" rx="2" fill="#64748b" stroke="none" />
+<text x="1578" y="255" font-size="15.5" fill="#0f172a" font-weight="700" text-anchor="start">외부 LLM API</text>
+<text x="1578" y="278" font-size="12.5" fill="#475569" font-weight="400" text-anchor="start">AWS 밖 · HTTPS 443</text>
+<rect x="1245" y="400" width="240" height="92" rx="12" fill="#ffffff" stroke="#cbd5e1" filter="url(#sh)"/>
+<rect x="1259" y="416" width="5" height="18" rx="2" fill="#64748b" stroke="none" />
+<text x="1273" y="430" font-size="15.5" fill="#0f172a" font-weight="700" text-anchor="start">ECR</text>
+<text x="1273" y="453" font-size="12.5" fill="#475569" font-weight="400" text-anchor="start">백엔드 컨테이너 이미지</text>
+<rect x="1245" y="505" width="240" height="112" rx="12" fill="#ffffff" stroke="#cbd5e1" filter="url(#sh)"/>
+<rect x="1259" y="521" width="5" height="18" rx="2" fill="#64748b" stroke="none" />
+<text x="1273" y="535" font-size="15.5" fill="#0f172a" font-weight="700" text-anchor="start">SSM</text>
+<text x="1273" y="558" font-size="12.5" fill="#475569" font-weight="400" text-anchor="start">Session Manager · Run Cmd</text>
+<text x="1273" y="578" font-size="12.5" fill="#475569" font-weight="400" text-anchor="start">Parameter Store</text>
+<text x="1273" y="598" font-size="12.5" fill="#475569" font-weight="400" text-anchor="start">(SecureString 비밀값)</text>
+<rect x="1245" y="630" width="240" height="92" rx="12" fill="#ffffff" stroke="#cbd5e1" filter="url(#sh)"/>
+<rect x="1259" y="646" width="5" height="18" rx="2" fill="#64748b" stroke="none" />
+<text x="1273" y="660" font-size="15.5" fill="#0f172a" font-weight="700" text-anchor="start">CloudWatch · SNS</text>
+<text x="1273" y="683" font-size="12.5" fill="#475569" font-weight="400" text-anchor="start">로그 · 경보 · 이메일</text>
+<rect x="1245" y="775" width="240" height="92" rx="12" fill="#ffffff" stroke="#cbd5e1" filter="url(#sh)"/>
+<rect x="1259" y="791" width="5" height="18" rx="2" fill="#b45309" stroke="none" />
+<text x="1273" y="805" font-size="15.5" fill="#0f172a" font-weight="700" text-anchor="start">S3 (비공개)</text>
+<text x="1273" y="828" font-size="12.5" fill="#475569" font-weight="400" text-anchor="start">원본 문서 · 배포 번들</text>
+<text x="1273" y="848" font-size="12.5" fill="#475569" font-weight="400" text-anchor="start">암호화 · 버전 관리</text>
+<rect x="1245" y="180" width="240" height="112" rx="12" fill="#ffffff" stroke="#cbd5e1" filter="url(#sh)"/>
+<rect x="1259" y="196" width="5" height="18" rx="2" fill="#dc2626" stroke="none" />
+<text x="1273" y="210" font-size="15.5" fill="#0f172a" font-weight="700" text-anchor="start">Secrets Manager</text>
+<text x="1273" y="233" font-size="12.5" fill="#475569" font-weight="400" text-anchor="start">RDS 마스터 암호</text>
+<text x="1273" y="253" font-size="12.5" fill="#475569" font-weight="400" text-anchor="start">앱 EC2 역할은</text>
+<text x="1273" y="273" font-size="12.5" fill="#475569" font-weight="400" text-anchor="start">조회 불가</text>
+<path d="M240,271 L557,271" fill="none" stroke="#2563eb" stroke-width="2.5"  marker-end="url(#a-web)"/>
+<rect x="365" y="258" width="100" height="26" rx="13" fill="#ffffff" stroke="#2563eb" stroke-width="1.5"/>
+<text x="415" y="275.5" font-size="12.5" fill="#2563eb" font-weight="700" text-anchor="middle">HTTPS 443</text>
+<path d="M140,317 L140,387" fill="none" stroke="#2563eb" stroke-width="2.5"  marker-end="url(#a-web)"/>
+<path d="M640,352 L640,484" fill="none" stroke="#059669" stroke-width="4"  marker-end="url(#a-sg)"/>
+<rect x="582" y="389" width="116" height="26" rx="13" fill="#ffffff" stroke="#059669" stroke-width="1.5"/>
+<text x="640" y="406.5" font-size="12.5" fill="#059669" font-weight="700" text-anchor="middle">HTTPS :8000</text>
+<path d="M875,291 L925,291 L925,492" fill="none" stroke="#7c3aed" stroke-width="2.5"  marker-end="url(#a-mon)"/>
+<rect x="893" y="389" width="64" height="26" rx="13" fill="#ffffff" stroke="#7c3aed" stroke-width="1.5"/>
+<text x="925" y="406.5" font-size="12.5" fill="#7c3aed" font-weight="700" text-anchor="middle">:3000</text>
+<path d="M875,575 L738,575" fill="none" stroke="#7c3aed" stroke-width="2.5"  marker-end="url(#a-mon)"/>
+<rect x="745" y="539" width="122" height="26" rx="13" fill="#ffffff" stroke="#7c3aed" stroke-width="1.5"/>
+<text x="806" y="556.5" font-size="12.5" fill="#7c3aed" font-weight="700" text-anchor="middle">/metrics :8000</text>
+<path d="M565,650 L565,777" fill="none" stroke="#dc2626" stroke-width="4"  marker-end="url(#a-db)"/>
+<rect x="515" y="685" width="100" height="26" rx="13" fill="#ffffff" stroke="#dc2626" stroke-width="1.5"/>
+<text x="565" y="702.5" font-size="12.5" fill="#dc2626" font-weight="700" text-anchor="middle">TLS :5432</text>
+<path d="M1090,430 L1090,338" fill="none" stroke="#64748b" stroke-width="2.5"  marker-end="url(#a-out)"/>
+<rect x="1049" y="389" width="82" height="26" rx="13" fill="#ffffff" stroke="#64748b" stroke-width="1.5"/>
+<text x="1090" y="406.5" font-size="12.5" fill="#64748b" font-weight="700" text-anchor="middle">TCP 443</text>
+<path d="M1170,262 L1220,262 L1220,150 L1530,150 L1530,262 L1542,262" fill="none" stroke="#64748b" stroke-width="2.5"  marker-end="url(#a-out)"/>
+<path d="M1170,305 L1228,305 L1228,560 L1237,560" fill="none" stroke="#64748b" stroke-width="2.5"  marker-end="url(#a-out)"/>
+<path d="M1228,446 L1237,446" fill="none" stroke="#64748b" stroke-width="2.5"  marker-end="url(#a-out)"/>
+<path d="M1228,560 L1228,676 L1237,676" fill="none" stroke="#64748b" stroke-width="2.5"  marker-end="url(#a-out)"/>
+<path d="M1122,670 L1122,681" fill="none" stroke="#b45309" stroke-width="2.5"  marker-end="url(#a-s3)"/>
+<path d="M1204,698 L1216,698 L1216,821 L1237,821" fill="none" stroke="#b45309" stroke-width="2.5"  marker-end="url(#a-s3)"/>
+<rect x="1040" y="683" width="164" height="30" rx="8" fill="#fffbeb" stroke="#b45309" />
+<text x="1122" y="703" font-size="12.5" fill="#b45309" font-weight="700" text-anchor="middle">S3 Gateway Endpoint</text>
+<rect x="40" y="950" width="1060" height="232" rx="16" fill="#0f172a" stroke="none" />
+<text x="64" y="984" font-size="17" fill="#ffffff" font-weight="800" text-anchor="start">SG 체이닝 — IP 대역이 아니라 직전 단계의 SG만 허용</text>
+<rect x="64" y="1018" width="130" height="40" rx="10" fill="#475569" stroke="none" />
+<text x="129" y="1043" font-size="14.5" fill="#ffffff" font-weight="700" text-anchor="middle">인터넷</text>
+<path d="M200,1038 L292,1038" stroke="#94a3b8" stroke-width="2.5" marker-end="url(#a-out)"/>
+<text x="246" y="1029" font-size="12.5" fill="#cbd5e1" font-weight="700" text-anchor="middle">443</text>
+<rect x="300" y="1018" width="140" height="40" rx="10" fill="#2563eb" stroke="none" />
+<text x="370" y="1043" font-size="14.5" fill="#ffffff" font-weight="700" text-anchor="middle">sg-alb</text>
+<path d="M446,1038 L598,1038" stroke="#94a3b8" stroke-width="2.5" marker-end="url(#a-out)"/>
+<text x="522" y="1029" font-size="12.5" fill="#cbd5e1" font-weight="700" text-anchor="middle">8000</text>
+<rect x="606" y="1018" width="140" height="40" rx="10" fill="#059669" stroke="none" />
+<text x="676" y="1043" font-size="14.5" fill="#ffffff" font-weight="700" text-anchor="middle">sg-app</text>
+<path d="M752,1038 L904,1038" stroke="#94a3b8" stroke-width="2.5" marker-end="url(#a-out)"/>
+<text x="828" y="1029" font-size="12.5" fill="#cbd5e1" font-weight="700" text-anchor="middle">5432</text>
+<rect x="912" y="1018" width="140" height="40" rx="10" fill="#dc2626" stroke="none" />
+<text x="982" y="1043" font-size="14.5" fill="#ffffff" font-weight="700" text-anchor="middle">sg-db</text>
+<rect x="606" y="1100" width="140" height="40" rx="10" fill="#7c3aed" stroke="none" />
+<text x="676" y="1125" font-size="14.5" fill="#ffffff" font-weight="700" text-anchor="middle">sg-monitor</text>
+<path d="M370,1058 L370,1120 L598,1120" fill="none" stroke="#94a3b8" stroke-width="2.5" marker-end="url(#a-out)"/>
+<text x="484" y="1111" font-size="12.5" fill="#cbd5e1" font-weight="700" text-anchor="middle">3000</text>
+<path d="M676,1100 L676,1066" stroke="#94a3b8" stroke-width="2.5" marker-end="url(#a-out)"/>
+<text x="688" y="1086" font-size="12.5" fill="#cbd5e1" font-weight="700" text-anchor="start">8000 (/metrics)</text>
+<text x="64" y="1165" font-size="13" fill="#94a3b8" font-weight="400" text-anchor="start">기본 전체 송신 규칙 제거 · SSH 22 없음 · 응답 트래픽은 상태 추적으로 허용</text>
+<rect x="1120" y="950" width="640" height="232" rx="16" fill="#ffffff" stroke="#fecaca" stroke-width="2"/>
+<text x="1144" y="984" font-size="17" fill="#b91c1c" font-weight="800" text-anchor="start">설계상 차단되는 경로</text>
+<text x="1144" y="1020" font-size="15" fill="#dc2626" font-weight="800" text-anchor="start">✕</text>
+<text x="1170" y="1020" font-size="14" fill="#0f172a" font-weight="700" text-anchor="start">인터넷 → EC2 직접 접속</text>
+<text x="1736" y="1020" font-size="12.5" fill="#64748b" font-weight="400" text-anchor="end">프라이빗 서브넷 · 공인 IP 없음</text>
+<text x="1144" y="1053" font-size="15" fill="#dc2626" font-weight="800" text-anchor="start">✕</text>
+<text x="1170" y="1053" font-size="14" fill="#0f172a" font-weight="700" text-anchor="start">ALB · 모니터링 → DB</text>
+<text x="1736" y="1053" font-size="12.5" fill="#64748b" font-weight="400" text-anchor="end">sg-db는 sg-app만 허용</text>
+<text x="1144" y="1086" font-size="15" fill="#dc2626" font-weight="800" text-anchor="start">✕</text>
+<text x="1170" y="1086" font-size="14" fill="#0f172a" font-weight="700" text-anchor="start">DB → 인터넷</text>
+<text x="1736" y="1086" font-size="12.5" fill="#64748b" font-weight="400" text-anchor="end">라우팅 테이블에 경로 없음</text>
+<text x="1144" y="1119" font-size="15" fill="#dc2626" font-weight="800" text-anchor="start">✕</text>
+<text x="1170" y="1119" font-size="14" fill="#0f172a" font-weight="700" text-anchor="start">외부 → Prometheus :9090 · /metrics</text>
+<text x="1736" y="1119" font-size="12.5" fill="#64748b" font-weight="400" text-anchor="end">SG 미허용 · ALB 403</text>
+<text x="1144" y="1152" font-size="15" fill="#dc2626" font-weight="800" text-anchor="start">✕</text>
+<text x="1170" y="1152" font-size="14" fill="#0f172a" font-weight="700" text-anchor="start">SSH 접속</text>
+<text x="1736" y="1152" font-size="12.5" fill="#64748b" font-weight="400" text-anchor="end">22 포트 규칙 없음</text>
+</svg>
