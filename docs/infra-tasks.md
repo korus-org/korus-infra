@@ -80,7 +80,7 @@ flowchart TD
 | 코드 | 상태 | 담당 작업과 주요 산출물 | 완료 기준 |
 | --- | --- | --- | --- |
 | `INFRA-006` | 대기 | **환경 모듈 — NAT · ALB(`api`·`monitor` 호스트 라우팅) · Alias** · `modules/env_stack/variables.tf`, `nat.tf`, `alb.tf`, `outputs.tf` | AZ A 퍼블릭 NAT Gateway + EIP 및 앱 라우팅 테이블 기본 경로, 2 AZ 퍼블릭 ALB(`sg-alb`), 단일 HTTPS 443 리스너의 호스트 기반 라우팅을 구성한다 — ① `api.<도메인>`: `/metrics`는 `403` 차단하고 나머지만 `tg-app`(8000, 헬스체크 `/health`)으로 전달, ② `monitor.<도메인>`(`enable_monitor_ingress = true` 기본값): `tg-grafana`(3000, 헬스체크 `/api/health`)로 전달, ③ 미지정 호스트는 `404` 반환(추후 워커 mTLS 8443은 `enable_worker_mtls = false` 토글로 준비). Route 53 `api`·`monitor` Alias와 EIP·NAT 경로가 모듈 삭제 시 함께 제거된다. |
-| `INFRA-007` | 대기 | **환경 모듈 — 격리 RDS 코드 작성(`enable_rds = false` 기본)** · `modules/env_stack/rds.tf` | `count = var.enable_rds ? 1 : 0`(기본값 `false`) 조건으로 `db.t4g.micro` Single-AZ PostgreSQL 16(암호화 gp3 20GB, `sg-db`, `publicly_accessible = false`, `rds.force_ssl = 1`, `manage_master_user_password = true`, `dev`/`demo` 삭제 보호·백업 분기)을 구현한다. `enable_rds = false`와 `true` 양쪽 모두 `terraform validate` 및 `plan` 검증을 통과해 추후 변수 1줄로 즉시 DB를 켤 수 있다. |
+| `INFRA-007` | 검증 대기 | **환경 모듈 — 격리 RDS 코드 작성(`enable_rds = false` 기본)** · `modules/env_stack/rds.tf`, `variables.tf`, `outputs.tf`, `versions.tf`, `tests/rds.tftest.hcl` | `count = var.enable_rds ? 1 : 0`(기본값 `false`) 조건으로 `db.t4g.micro` Single-AZ PostgreSQL 16(암호화 gp3 20GB, `sg-db`, `publicly_accessible = false`, `rds.force_ssl = 1`, `manage_master_user_password = true`, `dev`/`demo` 삭제 보호·백업 분기)을 구현한다. `enable_rds = false`와 `true` 양쪽 모두 `terraform validate` 및 `plan` 검증을 통과해 추후 변수 1줄로 즉시 DB를 켤 수 있다. |
 | `INFRA-008` | 대기 | **환경 모듈 — 앱 ASG, 모니터링 EC2와 경보** · `modules/env_stack/compute.tf`, `monitoring.tf`, `templates/user_data_app.sh.tftpl`, `templates/user_data_monitoring.sh.tftpl`, `alarms.tf` | **공통**: AL2023 x86_64 `t3.micro`에 1 GiB 스왑 파일, 암호화 gp3 8GB 루트 볼륨(종료 시 삭제), `Docker` + `docker-compose-plugin`, Docker 로그 용량 제한, `cpu_credits = "standard"`, 공인 IP 없음, IMDSv2(`hop_limit = 2`)를 적용한다. **앱**: Launch Template과 ASG(`1·1·3`)를 만들고 **`tg-app`만 연결**한다. 부팅 시 Parameter Store(`image_digest`)와 S3 번들로 FastAPI를 기동해 정상 등록한다. **모니터링**: ASG 밖의 EC2 1대(`sg-monitor`, AZ A)를 `tg-grafana`에 등록하고 Prometheus와 Grafana를 기동한다. 전용 IAM 역할에 `ec2:DescribeInstances`와 `grafana_admin_password` 읽기를 허용하고, 앱 역할은 이 암호를 읽을 수 없게 한다. **경보**: `tg-app`·`tg-grafana` 비정상 대상을 포함한 CloudWatch 경보(`enable_rds` 조건부 포함)를 SNS에 연결한다. |
 | `INFRA-009` | 대기 | **`dev/`·`demo/` 상태 분리와 일일 생성·삭제 워크플로** · `dev/*`, `demo/*`, `.github/workflows/dev-env.yml`, `.github/workflows/demo-deploy.yml`, `scripts/check-leftovers.sh` | `dev/`와 `demo/`가 별도 S3 state 키와 GitHub Environment로 분리되고 동시 가동 방지 점검과 `concurrency` 직렬화가 적용된다. `enable_rds = false` 기본값으로 `dev/` 일일 생성·삭제가 빠르게 완료되며, `plan -destroy`에 `shared/`·`bootstrap/`·`demo/` 자원이 0건이고 삭제 후 `check-leftovers.sh`에서 시간당 과금 잔여 자원이 0개로 확인된다. |
 
@@ -158,3 +158,24 @@ AWS 로그인이 필요 없는 검사를 [terraform-ci.yml](../.github/workflows
   - 검사 이름은 `terraform-check`다. 필수 검사로 지정할 때 이 이름을 쓴다.
   - `.tf` 파일이 있는 폴더를 자동으로 찾는다. `dev/`, `demo/`를 추가할 때는 `.terraform.lock.hcl`도 커밋해야 하며, 여기에 `linux_amd64` 해시가 있어야 한다.
   - 남은 작업은 OIDC 역할 5종, 실제 계정의 `plan` 코멘트, `shared-apply.yml`이다. `INFRA-002` 배포가 먼저 필요하다.
+
+### INFRA-007 환경 모듈 RDS (`modules/env_stack/`)
+
+`dev/`와 `demo/`가 함께 쓸 모듈에 PostgreSQL 16 RDS를 추가했다. 기본값은 꺼짐이며 `enable_rds = true`로 켜면 DB 인스턴스, 서브넷 그룹, 파라미터 그룹 3개가 생긴다. (이슈 #24)
+
+| 설정 | `dev` | `demo` |
+| --- | --- | --- |
+| 삭제 보호 | 꺼짐 | 켜짐 |
+| 자동 백업 | 없음 | 7일 |
+| 최종 스냅샷 | 생략 | 생성 |
+
+- 검증 결과 (`Terraform v1.17.3`, `hashicorp/aws v6.75.0`, AWS 접속 없음):
+  - `terraform fmt -check -recursive`, `terraform validate`: 통과
+  - `terraform test`: 4개 통과. 꺼진 상태의 plan은 변경 0건, 켠 상태는 `dev`와 `demo` 모두 `3 to add, 0 to change, 0 to destroy`다.
+  - 공인 접속 허용, TLS 해제, 암호 직접 입력, 기본값 켜짐, `demo` 삭제 보호 해제를 각각 넣은 복사본은 의도대로 실패했다.
+- **실제 RDS는 만들지 않았다.** `INFRA-009`에서 `dev/`를 만든 뒤 켜서 확인한다.
+- Terraform CI가 `modules/`도 검사하도록 바꿨다. 모듈 폴더에도 `.terraform.lock.hcl`을 커밋한다.
+- 다음 작업자가 알아야 할 점:
+  - `shared/` 출력값 `db_subnet_ids`, `security_group_ids["db"]`를 모듈에 넘긴다. 가용 영역은 `aws_region`과 `primary_az_suffix`를 이어 만든다.
+  - RDS는 마스터 암호를 7일마다 자동으로 바꾼다. 앱은 마스터 계정이 아니라 별도 DB 사용자로 연결한다. `INFRA-008`의 앱 역할에는 `db_master_secret_arn` 읽기 권한을 주지 않는다.
+  - `demo`를 삭제하려면 `deletion_protection`을 먼저 끄고 적용해야 한다. 최종 스냅샷은 삭제 후에도 남아 저장 요금이 나가므로 보관 기한을 정한다.

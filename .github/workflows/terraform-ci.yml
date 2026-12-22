@@ -1,6 +1,6 @@
 # PR의 Terraform 코드를 AWS 로그인 없이 검사합니다.
 # .tf 파일이 있는 폴더를 자동으로 찾으므로 dev/, demo/가 추가돼도 고칠 필요가 없습니다.
-# modules/는 단독으로 실행하지 않고, 모듈을 사용하는 폴더에서 함께 검증합니다.
+# modules/도 자체 테스트가 있으므로 같은 방식으로 검사합니다.
 name: Terraform CI
 
 # 필수 검사로 지정할 수 있도록 paths로 거르지 않습니다. 거르면 문서만 바꾼 PR이 검사 대기 상태로 멈춥니다.
@@ -43,7 +43,7 @@ jobs:
           TF_PLUGIN_CACHE_DIR: ${{ runner.temp }}/terraform-plugins
         run: |
           mkdir -p "$TF_PLUGIN_CACHE_DIR"
-          roots="$(git ls-files '*.tf' | xargs -n1 dirname | sort -u | grep -v '^modules/')"
+          roots="$(git ls-files '*.tf' | xargs -n1 dirname | sort -u)"
           for root in $roots; do
             echo "::group::$root"
             # 잠금 파일(.terraform.lock.hcl)을 커밋하지 않은 폴더는 여기서 실패합니다.
