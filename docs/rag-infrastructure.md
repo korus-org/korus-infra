@@ -12,6 +12,7 @@
 | EC2 | 스터디의 `t3.small`에서 **`t3.micro`(x86_64, 1 GiB) 1대**로 줄인다. 부하에 따라 앱은 총 3대까지 확장한다. |
 | 모니터링 | Prometheus와 Grafana는 앱 ASG 밖의 **전용 `t3.micro` 1대**에서 실행한다. 35일 동안 약 4,900~5,500원이 더 든다. |
 | 네트워크와 DB | 공개 ALB, 사설 FastAPI, 비공개 RDS PostgreSQL을 쓴다. 외부 API 호출에는 NAT Gateway 1개를 둔다. |
+| 통신 방식 | 인터넷에서 ALB까지는 HTTPS를 쓰고, VPC 안에서 앱과 Grafana로 가는 연결은 HTTP를 쓴다. DB 연결과 외부 API 호출은 TLS를 유지한다. |
 | 가용성 | ALB와 앱 배치 후보지는 2개 가용 영역(AZ)이다. NAT는 1개, RDS는 Single-AZ다. AZ 장애나 단일 앱 교체 중에는 중단될 수 있다. |
 | 리전 | **시드니 `ap-southeast-2`로 시작하고 나중에 서울 `ap-northeast-2`로 전환한다.** 현재 조직 계정은 서울이 차단돼 있다. 서울은 35일 비용이 약 1,500~1,600원 적다. 리전은 `aws_region` 변수로만 지정하고 코드에 고정하지 않는다. |
 
@@ -31,9 +32,9 @@ flowchart TB
         db[("격리된 RDS · pgvector<br/>sg-db · Single-AZ")]
         ep["S3 Gateway Endpoint"]
         nat["퍼블릭 NAT Gateway<br/>AZ A · EIP 1개"]
-        alb -->|HTTPS 8000| api
-        alb -->|monitor 도메인 · 3000| mon
-        mon -->|/metrics 수집 · 8000| api
+        alb -->|HTTP 8000| api
+        alb -->|monitor 도메인 · HTTP 3000| mon
+        mon -->|/metrics 수집 · HTTP 8000| api
         api -->|TLS 5432| db
         api -->|HTTPS 443| ep
         api -->|HTTPS 443| nat
@@ -84,10 +85,20 @@ flowchart TB
 그래서 다음과 같이 나눈다.
 
 1. ASG에는 `tg-app`만 연결한다. `tg-grafana`에는 모니터링 서버 한 대만 등록한다.
-2. Prometheus는 EC2 태그로 앱 서버를 찾아 사설 IP의 `/metrics`를 수집한다. 앱이 늘거나 교체돼도 설정을 고치지 않는다.
+2. Prometheus는 EC2 태그(`Project=korus`, `Role=app`)로 앱 서버를 찾아 사설 IP의 `/metrics`를 수집한다. 앱이 늘거나 교체돼도 설정을 고치지 않는다.
 3. IAM 역할을 나눈다. 모니터링 역할에는 `ec2:DescribeInstances`와 Grafana 관리자 암호 읽기를 허용하고, DB와 문서 버킷 권한은 주지 않는다. 앱 역할은 Grafana 암호를 읽을 수 없다.
 4. 모니터링 서버는 한 대라서 멈추면 그래프를 볼 수 없지만 API는 계속 동작한다. 컨테이너는 Docker 재시작 정책으로 복구하고, `tg-grafana`의 비정상 상태는 CloudWatch 경보로 알린다.
 5. 수치는 모니터링 서버의 디스크에 3일간 보관한다. `dev/`를 매일 삭제하면 수치도 함께 사라진다. 대시보드는 코드로 관리하므로 다시 만들어진다.
+
+### VPC 안에서는 HTTP를 쓰는 이유
+
+브라우저와 ALB 사이는 인터넷을 지나므로 ACM 인증서로 암호화한다. ALB가 암호를 풀고 VPC 안의 앱과 Grafana에는 HTTP로 전달한다.
+
+- **인증서 관리가 줄어든다.** 앱까지 HTTPS로 연결하려면 ASG가 만드는 서버마다 인증서를 넣고 만료 전에 갱신해야 한다.
+- **HTTPS로 바꿔도 서버의 신원은 확인되지 않는다.** [ALB는 대상의 인증서를 검증하지 않는다](https://docs.aws.amazon.com/elasticloadbalancing/latest/application/load-balancer-target-groups.html). 같은 문서에 따르면 VPC 안에서 ALB와 대상이 주고받는 트래픽은 패킷 수준에서 인증된다.
+- **접근은 SG로 제한한다.** 앱의 8000은 `sg-alb`와 `sg-monitor`만, Grafana의 3000은 `sg-alb`만 연결할 수 있다. 서버에는 공인 IP가 없다.
+
+대신 이 구간의 내용은 암호화되지 않는다. 첫 시연에는 공개·합성 자료만 쓰므로 HTTP로 시작하고, 민감한 문서를 다루게 되면 앱까지 HTTPS로 연결할지 다시 검토한다.
 
 ## 2. 24개 학습 항목을 어디에 쓰는가
 
@@ -113,7 +124,7 @@ flowchart TB
 2. **축소 시험** — `t3.nano`로 더 줄이려면 부팅, 이미지 교체, SSM 접속, 동시 질문 5건을 포함해 30분간 시험한다. 제안 기준은 OOM과 비정상 재시작 0회, 호스트 가용 메모리 최저 100 MiB 이상, 상태 검사 실패 0회다. 하나라도 실패하거나 아직 측정 전이면 `t3.micro`를 쓴다. CPU 크레딧과 긴 요청의 대기 시간도 비교한다.
 3. **새 서버 시작** — Launch Template 버전, AMI와 앱 이미지 다이제스트를 고정한다. 암호화한 gp3 8GB 루트 볼륨은 종료 시 삭제한다. IMDSv2를 강제하고 컨테이너에서 인스턴스 역할이 필요할 때만 hop limit을 2로 둔다. EC2의 CPU 크레딧은 `standard`로 시작한다.
 4. **확장과 장애** — ASG의 최소·희망·최대는 1·1·3이다. `instance` 유형의 앱 Target Group(`tg-app`)만 ASG에 연결하고 [ELB 상태 검사](https://docs.aws.amazon.com/autoscaling/ec2/userguide/health-checks-overview.html)를 활성화한다. 초기 유예 300초와 준비 시간 180초를 부팅 실측으로 조정한다. CPU 크레딧이 소진되면 CPU 사용률만으로 대기를 파악하기 어렵다. 부하 시험으로 대상당 요청 수와 응답 시간을 측정한 뒤 확장 기준을 정한다. 발표 중 교체에 대비할 때만 최소·희망을 2로 올린 후 두 AZ의 정상 대상을 확인하고, 발표가 끝나면 1로 복귀한다.
-5. **상태 검사** — ALB는 HTTPS 8000의 `/health`에서 앱 자체의 200 응답을 본다. `/ready`는 DB와 스키마까지 따로 검사한다. DB 장애로 모든 앱이 연쇄 교체되지 않도록 의존성 실패 시 앱이 해당 요청에 503을 반환한다. [모든 대상이 비정상일 때도 ALB가 요청을 보낼 수 있다](https://docs.aws.amazon.com/elasticloadbalancing/latest/application/target-group-health-checks.html). [ALB는 HTTPS 대상의 인증서를 검증하지 않으므로](https://docs.aws.amazon.com/elasticloadbalancing/latest/application/load-balancer-target-groups.html) 대상 등록 권한과 SG를 엄격히 제한한다.
+5. **상태 검사** — ALB는 HTTP 8000의 `/health`에서 앱 자체의 200 응답을 본다. `/ready`는 DB와 스키마까지 따로 검사한다. DB 장애로 모든 앱이 연쇄 교체되지 않도록 의존성 실패 시 앱이 해당 요청에 503을 반환한다. [모든 대상이 비정상일 때도 ALB가 요청을 보낼 수 있다](https://docs.aws.amazon.com/elasticloadbalancing/latest/application/target-group-health-checks.html). ALB는 등록된 대상의 신원을 따로 확인하지 않으므로 대상 등록 권한과 SG를 엄격히 제한한다.
 
 ### 데이터와 모델 경계
 
