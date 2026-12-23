@@ -42,6 +42,8 @@ flowchart TB
     end
     ep --> s3[("비공개 S3 · 원본과 버전")]
     nat -->|IGW| out["외부 LLM API<br/>ECR API · SSM"]
+    nat -->|Grafana 장애 알림 · HTTPS 443| discord["Discord 팀 채널"]
+    gha["GitHub Actions"] -->|배포 결과| discord
     classDef edge fill:#e4f1ff,stroke:#3770a8,color:#102d48
     classDef app fill:#dcf6ee,stroke:#208064,color:#103d32
     classDef data fill:#fff2d9,stroke:#ac7320,color:#503411
@@ -233,7 +235,7 @@ FastAPI는 작업 ID와 `202 Accepted`를 돌려준다. RDS에 등록된 작업�
 
 - **인프라** — PR에서 `fmt`, `validate`, `plan`으로 삭제·교체를 확인한다. 배포용 `apply`는 `main`의 `push`에서 보호된 환경을 통해 실행한다. 일일 실습의 생성·삭제는 별도 개발 환경에만 허용하고 시연 중에는 실행을 차단한다. GitHub OIDC 역할은 저장소·브랜치 또는 환경별로 제한한다.
 - **앱** — 백엔드는 `linux/amd64` 이미지를 ECR에 올리고 검증한 다이제스트를 Parameter Store에 기록한다. 새 서버도 같은 값을 읽는다. 가동 중에는 [SSM Run Command](https://docs.aws.amazon.com/systems-manager/latest/userguide/run-command.html)로 순차 배포한다. 오류 시 직전 다이제스트를 복원하고 재배포한다. 모니터링 서버는 앱과 별도로 배포하고 롤백한다. 프론트는 Vercel에서 같은 API 도메인을 사용한다.
-- **운영** — CloudWatch에서 앱과 Grafana의 정상 대상 0개, 대상 5xx, RDS 여유 저장 공간, CPU 크레딧을 관찰한다. 경보는 SNS 이메일로 보낸다. 앱 로그는 요청 ID·지연·오류 코드만 14일 보관한다. 35일 누계와 월별 청구를 구분하고 [AWS Budgets](https://docs.aws.amazon.com/cost-management/latest/userguide/budgets-managing-costs.html)에서 월별 예상 지출의 실사용 50%·80%, 예측 100%를 알린다. 알림은 지연될 수 있으므로 매일 잔여 자원을 확인한다.
+- **운영** — CloudWatch에서 앱과 Grafana의 정상 대상 0개, 대상 5xx, RDS 여유 저장 공간, CPU 크레딧을 관찰한다. 경보는 SNS 이메일로 보낸다. 앱 서버의 무응답, 5xx, 응답 지연은 Grafana가 디스코드로 알리고, 배포의 성공·실패는 GitHub Actions가 디스코드로 알린다. 모니터링 서버가 멈추면 Grafana 알림도 멈추므로 CloudWatch 경보를 함께 둔다. 앱 로그는 요청 ID·지연·오류 코드만 14일 보관한다. 35일 누계와 월별 청구를 구분하고 [AWS Budgets](https://docs.aws.amazon.com/cost-management/latest/userguide/budgets-managing-costs.html)에서 월별 예상 지출의 실사용 50%·80%, 예측 100%를 알린다. 알림은 지연될 수 있으므로 매일 잔여 자원을 확인한다.
 - **시연 종료** — 시연 시작과 종료 시각을 미리 기록한다. 168시간 동안 자동 종료를 막는다. 종료 후에는 보존할 데이터를 백업하고 복구 가능 여부를 확인한다. 시연 DB의 삭제 방지 해제와 [최종 스냅샷 생성](https://docs.aws.amazon.com/AmazonRDS/latest/UserGuide/USER_DeleteInstance.html)을 별도 계획으로 검토한 뒤 시연 환경을 정리한다. [RDS 임시 정지](https://docs.aws.amazon.com/AmazonRDS/latest/UserGuide/USER_StopInstance.html)는 7일 뒤 자동 재시작되며 저장소 비용이 남는다. 스냅샷과 공용 저장소의 보관 기한도 정한다.
 
 ## 5. 첫 리허설에서 검증할 것

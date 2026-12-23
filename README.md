@@ -41,6 +41,8 @@ flowchart TB
         gha["GitHub Actions (3 Repos)"]
     end
 
+    discord["Discord 팀 채널 (#서버-알림 · #배포-알림)"]
+
     subgraph edge_ext["프론트엔드 & DNS"]
         r53["Route 53 + ACM (*.domain)"]
         vercel["Vercel (app.domain · React + Vite)"]
@@ -93,6 +95,8 @@ flowchart TB
     ssm -->|"Run Command 배포 / 터널"| monhost
     gha -->|"OIDC 단기 자격 증명"| ecr
     gha -->|"OIDC 배포 트리거"| ssm
+    graf -->|"장애·복구 알림 (웹훅 · NAT 경유)"| discord
+    gha -->|"배포 성공·실패 알림 (웹훅)"| discord
     asg --> cw
     monhost --> cw
 
@@ -102,7 +106,7 @@ flowchart TB
     classDef storage fill:#fef3c7,stroke:#d97706,color:#78350f
     classDef sec fill:#fae8ff,stroke:#9333ea,color:#581c87
 
-    class browser,operator,gha client
+    class browser,operator,gha,discord client
     class r53,vercel,alb,nat edge
     class fastapi,prom,graf compute
     class rds,s3,ecr,s3ep storage
@@ -125,7 +129,7 @@ flowchart LR
     sgmon -->|"/metrics 수집 · TCP 8000"| sgapp
     sgmon -->|"TCP 443 (NAT)"| out
     sgapp -->|"TCP 5432 (TLS)"| sgdb["sg-db (Isolated RDS)"]
-    sgapp -->|"TCP 443 (NAT / S3 Endpoint)"| out["AWS API · 외부 LLM API"]
+    sgapp -->|"TCP 443 (NAT / S3 Endpoint)"| out["AWS API · 외부 LLM API · Discord"]
 
     classDef pub fill:#dbeafe,stroke:#2563eb,color:#1e3a8a
     classDef app fill:#dcfce7,stroke:#16a34a,color:#14532d
@@ -175,6 +179,15 @@ flowchart LR
 | **`korus-infra`** | `terraform fmt` · `validate` · `plan` 코멘트 | `shared/` 반영 및 `dev/` · `demo/` 환경 워크플로 제어 | GitHub OIDC (`infra-plan`, `infra-*-apply`) |
 | **`korus-backend`** | Lint · Test · Docker 빌드 검사 | `FastAPI` 이미지 **ECR 푸시** + `Prometheus/Grafana` 번들 반영 → **SSM Run Command로 앱·모니터링 서버별 배포 및 실패 시 자동 롤백** | GitHub OIDC (`backend-deploy`) |
 | **`korus-frontend`** | Prettier · `oxlint` · Vitest · Vite 빌드 | `vercel build --prod` → `vercel deploy --prebuilt --prod` (`app.<domain>`) | `VERCEL_TOKEN` (Repo Secret) |
+
+팀 디스코드로 보내는 알림은 두 가지이며, 채널과 웹훅을 나눕니다.
+
+| 알림 | 보내는 곳 | 시점 | 웹훅 주소 보관 |
+| :--- | :--- | :--- | :--- |
+| **배포 결과** (`#배포-알림`) | `korus-backend`의 GitHub Actions | 배포와 헬스 체크가 끝나 성공·실패가 정해졌을 때 | GitHub Actions Secret |
+| **서버 장애** (`#서버-알림`) | 모니터링 EC2의 Grafana | 알림 조건에 걸렸을 때와 복구됐을 때 | Parameter Store `SecureString` |
+
+모니터링 EC2 자체가 멈추면 Grafana도 알림을 보낼 수 없으므로 CloudWatch 경보를 SNS 이메일로 받습니다.
 
 ---
 
