@@ -14,6 +14,7 @@
 | **리전** | **시드니 `ap-southeast-2`로 시작, 이후 서울 `ap-northeast-2`로 전환** | 현재 조직 계정은 SCP로 서울이 차단돼 있어 시드니에 먼저 배포. 리전과 가용 영역은 변수로만 지정하고 코드에 고정하지 않음. 리전별 자원(VPC, ACM 인증서, S3, ECR, Parameter Store)은 옮겨지지 않으므로 서울 전환 시 새로 생성 |
 | **백엔드 배포 단위** | **앱 서버(더미 FastAPI)와 모니터링 서버(`Prometheus` + `Grafana`) 분리** | 앱은 ASG 1~3대, 모니터링은 ASG 밖 전용 `t3.micro` 1대에서 각각 `Docker Compose`로 실행. Grafana 장애가 앱 서버 교체로 번지지 않고 앱이 여러 대여도 수치가 한곳에 모임. `korus-backend`에서 이미지와 `compose.yaml`·프로비저닝 설정을 관리하고, `korus-infra`의 SSM 배포 체계로 서버별 배포·헬스 검증·롤백 |
 | **모니터링 보안 경계** | `Grafana`(`3000`)만 `monitor.<도메인>`으로 연결, `Prometheus`(`9090`)와 `/metrics`는 외부 완전 차단 | Grafana는 Parameter Store `SecureString` 관리자 암호 주입 + 회원가입·익명 접속 비활성화(`enable_monitor_ingress` 토글로 필요 시 외부 노출 즉시 차단 가능) |
+| **통신 구간별 암호화** | **인터넷 구간은 HTTPS, VPC 안에서 앱·Grafana로 가는 연결은 HTTP** | TLS는 ALB 443(ACM 인증서)에서 끝내고 `tg-app`(8000)과 `tg-grafana`(3000)는 HTTP로 구성. 서버에는 인증서를 두지 않고 SG로 접근 제한. RDS(`rds.force_ssl = 1`)와 외부 API 호출은 TLS 유지. [결정 이유](rag-infrastructure.md#vpc-안에서는-http를-쓰는-이유) |
 | **RDS 기동 정책** | **코드는 완성하되 기본값 `enable_rds = false`로 비활성화** | 선행 인프라 구축 단계에서는 일일 `dev/` 생성·삭제 시간(약 15분 단축)과 비용을 절약하고, 백엔드 DB 작업 착수 시 `enable_rds = true` 한 줄로 즉시 기동 |
 | **후속 단계 분리** | 실제 RAG 색인·검색 API, 집 노트북 워커(`worker.<도메인>:8443`)는 제외 | 인프라 코드에는 확장용 변수 토글(`enable_rds`, `enable_worker_mtls`)만 열어 두어 추후 재설계 없이 활성화 |
 
@@ -79,9 +80,9 @@ flowchart TD
 
 | 코드 | 상태 | 담당 작업과 주요 산출물 | 완료 기준 |
 | --- | --- | --- | --- |
-| `INFRA-006` | 대기 | **환경 모듈 — NAT · ALB(`api`·`monitor` 호스트 라우팅) · Alias** · `modules/env_stack/variables.tf`, `nat.tf`, `alb.tf`, `outputs.tf` | AZ A 퍼블릭 NAT Gateway + EIP 및 앱 라우팅 테이블 기본 경로, 2 AZ 퍼블릭 ALB(`sg-alb`), 단일 HTTPS 443 리스너의 호스트 기반 라우팅을 구성한다 — ① `api.<도메인>`: `/metrics`는 `403` 차단하고 나머지만 `tg-app`(8000, 헬스체크 `/health`)으로 전달, ② `monitor.<도메인>`(`enable_monitor_ingress = true` 기본값): `tg-grafana`(3000, 헬스체크 `/api/health`)로 전달, ③ 미지정 호스트는 `404` 반환(추후 워커 mTLS 8443은 `enable_worker_mtls = false` 토글로 준비). Route 53 `api`·`monitor` Alias와 EIP·NAT 경로가 모듈 삭제 시 함께 제거된다. |
+| `INFRA-006` | 대기 | **환경 모듈 — NAT · ALB(`api`·`monitor` 호스트 라우팅) · Alias** · `modules/env_stack/variables.tf`, `nat.tf`, `alb.tf`, `outputs.tf` | AZ A 퍼블릭 NAT Gateway + EIP 및 앱 라우팅 테이블 기본 경로, 2 AZ 퍼블릭 ALB(`sg-alb`), 단일 HTTPS 443 리스너의 호스트 기반 라우팅을 구성한다 — ① `api.<도메인>`: `/metrics`는 `403` 차단하고 나머지만 `tg-app`(HTTP 8000, 헬스체크 `/health`)으로 전달, ② `monitor.<도메인>`(`enable_monitor_ingress = true` 기본값): `tg-grafana`(HTTP 3000, 헬스체크 `/api/health`)로 전달, ③ 미지정 호스트는 `404` 반환(추후 워커 mTLS 8443은 `enable_worker_mtls = false` 토글로 준비). Route 53 `api`·`monitor` Alias와 EIP·NAT 경로가 모듈 삭제 시 함께 제거된다. |
 | `INFRA-007` | 검증 대기 | **환경 모듈 — 격리 RDS 코드 작성(`enable_rds = false` 기본)** · `modules/env_stack/rds.tf`, `variables.tf`, `outputs.tf`, `versions.tf`, `tests/rds.tftest.hcl` | `count = var.enable_rds ? 1 : 0`(기본값 `false`) 조건으로 `db.t4g.micro` Single-AZ PostgreSQL 16(암호화 gp3 20GB, `sg-db`, `publicly_accessible = false`, `rds.force_ssl = 1`, `manage_master_user_password = true`, `dev`/`demo` 삭제 보호·백업 분기)을 구현한다. `enable_rds = false`와 `true` 양쪽 모두 `terraform validate` 및 `plan` 검증을 통과해 추후 변수 1줄로 즉시 DB를 켤 수 있다. |
-| `INFRA-008` | 대기 | **환경 모듈 — 앱 ASG, 모니터링 EC2와 경보** · `modules/env_stack/compute.tf`, `monitoring.tf`, `templates/user_data_app.sh.tftpl`, `templates/user_data_monitoring.sh.tftpl`, `alarms.tf` | **공통**: AL2023 x86_64 `t3.micro`에 1 GiB 스왑 파일, 암호화 gp3 8GB 루트 볼륨(종료 시 삭제), `Docker` + `docker-compose-plugin`, Docker 로그 용량 제한, `cpu_credits = "standard"`, 공인 IP 없음, IMDSv2(`hop_limit = 2`)를 적용한다. **앱**: Launch Template과 ASG(`1·1·3`)를 만들고 **`tg-app`만 연결**한다. 부팅 시 Parameter Store(`image_digest`)와 S3 번들로 FastAPI를 기동해 정상 등록한다. **모니터링**: ASG 밖의 EC2 1대(`sg-monitor`, AZ A)를 `tg-grafana`에 등록하고 Prometheus와 Grafana를 기동한다. 전용 IAM 역할에 `ec2:DescribeInstances`와 `grafana_admin_password` 읽기를 허용하고, 앱 역할은 이 암호를 읽을 수 없게 한다. **경보**: `tg-app`·`tg-grafana` 비정상 대상을 포함한 CloudWatch 경보(`enable_rds` 조건부 포함)를 SNS에 연결한다. |
+| `INFRA-008` | 대기 | **환경 모듈 — 앱 ASG, 모니터링 EC2와 경보** · `modules/env_stack/compute.tf`, `monitoring.tf`, `templates/user_data_app.sh.tftpl`, `templates/user_data_monitoring.sh.tftpl`, `alarms.tf` | **공통**: AL2023 x86_64 `t3.micro`에 1 GiB 스왑 파일, 암호화 gp3 8GB 루트 볼륨(종료 시 삭제), `Docker`와 `Docker Compose`(AL2023 저장소에 없어 버전을 고정해 직접 설치), Docker 로그 용량 제한, `cpu_credits = "standard"`, 공인 IP 없음, IMDSv2(`hop_limit = 2`)를 적용한다. **앱**: Launch Template과 ASG(`1·1·3`)를 만들고 **`tg-app`만 연결**한다. ASG가 만드는 서버에도 `Project=korus`·`Role=app` 태그를 붙인다. 부팅 시 Parameter Store(`image_digest`)와 S3 번들로 FastAPI를 기동해 정상 등록한다. **모니터링**: ASG 밖의 EC2 1대(`sg-monitor`, AZ A, `Role=monitoring` 태그)를 `tg-grafana`에 등록하고 Prometheus와 Grafana를 기동한다. 전용 IAM 역할에 `ec2:DescribeInstances`와 `grafana_admin_password` 읽기를 허용하고, 앱 역할은 이 암호를 읽을 수 없게 한다. **경보**: `tg-app`·`tg-grafana` 비정상 대상을 포함한 CloudWatch 경보(`enable_rds` 조건부 포함)를 SNS에 연결한다. |
 | `INFRA-009` | 대기 | **`dev/`·`demo/` 상태 분리와 일일 생성·삭제 워크플로** · `dev/*`, `demo/*`, `.github/workflows/dev-env.yml`, `.github/workflows/demo-deploy.yml`, `scripts/check-leftovers.sh` | `dev/`와 `demo/`가 별도 S3 state 키와 GitHub Environment로 분리되고 동시 가동 방지 점검과 `concurrency` 직렬화가 적용된다. `enable_rds = false` 기본값으로 `dev/` 일일 생성·삭제가 빠르게 완료되며, `plan -destroy`에 `shared/`·`bootstrap/`·`demo/` 자원이 0건이고 삭제 후 `check-leftovers.sh`에서 시간당 과금 잔여 자원이 0개로 확인된다. |
 
 ---
@@ -92,8 +93,8 @@ flowchart TD
 
 | 코드 | 상태 | 담당 작업과 주요 산출물 | 완료 기준 |
 | --- | --- | --- | --- |
-| `INFRA-010` | 대기 | **SSM 앱·모니터링 서버별 배포·헬스 검증·롤백 스크립트** · `korus-infra/scripts/ssm-deploy.sh` | 배포 대상(`app` 또는 `monitoring`)을 인자로 받아 EC2 태그로 서버를 고른다. 대상 서버는 `korus-backend` 배포 워크플로가 올린 이미지 다이제스트와 자기 `compose.yaml` 번들을 내려받아 `docker compose pull && docker compose up -d --remove-orphans`로 반영한다. 앱은 FastAPI(`/health`), 모니터링은 Prometheus(`/-/healthy`)와 Grafana(`/api/health`)를 서버 안에서 확인하고, 실패한 대상만 직전 다이제스트·번들로 자동 롤백한다. 모니터링 배포가 실패해도 앱은 그대로 유지된다. |
-| `INFRA-011` | 대기 | **백엔드 연동 — 더미 FastAPI + Prometheus + Grafana 자동 배포** · `korus-backend`(더미 FastAPI `/health`·`/ready`·`/metrics`, 앱용 `compose.yaml`, `monitoring/`의 전용 `compose.yaml`과 프로비저닝 설정, `.github/workflows/deploy.yml`) 연동 검증 | `korus-backend` `main` 반영 시 ECR 푸시와 SSM 배포가 자동 실행된다. ① `https://api.<도메인>/health` 200 응답(`enable_rds=false`일 때 `/ready`는 DB 비활성 상태 정상 반환), ② `https://api.<도메인>/metrics` 외부 직접 접근 `403` 차단, ③ `Prometheus`(내부 9090, 보존 기간 3일·메모리 상한 적용)가 EC2 태그로 앱 서버를 모두 찾아 FastAPI `/metrics`를 스크레이프, ④ **`https://monitor.<도메인>` 접속 시 회원가입·익명 접근이 막힌 Grafana 로그인 화면이 뜨고 관리자 로그인 후 코드로 프로비저닝된 FastAPI 메트릭 대시보드가 조회**된다. |
+| `INFRA-010` | 대기 | **SSM 앱·모니터링 서버별 배포·헬스 검증·롤백 스크립트** · `korus-infra/scripts/ssm-deploy.sh` | 배포 대상(`app` 또는 `monitoring`)을 인자로 받아 EC2 `Role` 태그로 서버를 고른다. 대상 서버는 `korus-backend` 배포 워크플로가 올린 이미지 다이제스트와 자기 `compose.yaml` 번들을 내려받아 `docker compose pull && docker compose up -d --remove-orphans`로 반영한다. 모니터링은 `compose.server.yaml`을 함께 지정하고 `--force-recreate`를 붙인다. 앱은 FastAPI(`/health`), 모니터링은 Prometheus(`/-/healthy`)와 Grafana(`/api/health`)를 서버 안에서 확인하고, 실패한 대상만 직전 다이제스트·번들로 자동 롤백한다. 모니터링 배포가 실패해도 앱은 그대로 유지된다. |
+| `INFRA-011` | 진행 중 | **백엔드 연동 — 더미 FastAPI + Prometheus + Grafana 자동 배포** · `korus-backend`(더미 FastAPI `/health`·`/ready`·`/metrics`, 앱용 `compose.yaml`, `monitoring/`의 전용 `compose.yaml`과 프로비저닝 설정, `.github/workflows/deploy.yml`) 연동 검증 | `korus-backend` `main` 반영 시 ECR 푸시와 SSM 배포가 자동 실행된다. ① `https://api.<도메인>/health` 200 응답(`enable_rds=false`일 때 `/ready`는 DB 비활성 상태 정상 반환), ② `https://api.<도메인>/metrics` 외부 직접 접근 `403` 차단, ③ `Prometheus`(내부 9090, 보존 기간 3일·메모리 상한 적용)가 EC2 태그로 앱 서버를 모두 찾아 FastAPI `/metrics`를 스크레이프, ④ **`https://monitor.<도메인>` 접속 시 회원가입·익명 접근이 막힌 Grafana 로그인 화면이 뜨고 관리자 로그인 후 코드로 프로비저닝된 FastAPI 메트릭 대시보드가 조회**된다. |
 | `INFRA-012` | 대기 | **프론트 연동 — Vercel 자동 배포와 3종 도메인 E2E** · `shared/vercel.tf`(또는 Vercel 도메인·환경변수 구성) 및 `korus-frontend/.github/workflows/deploy.yml` 연동 검증 | `korus-frontend` `main` 반영 시 Actions CLI(`vercel pull` → `build --prod` → `deploy --prebuilt --prod`)로 배포되고 `app.<도메인>` 커스텀 도메인이 연결된다. 브라우저에서 `https://app.<도메인>` 접속 시 TLS·CORS 오류 없이 `https://api.<도메인>/health` 응답을 화면에 표시하고, 해당 호출 트래픽이 `https://monitor.<도메인>` Grafana 대시보드에 실시간 반영된다. |
 | `INFRA-013` | 대기 | **통합 리허설(3종 도메인·대시보드·복구·일일 삭제 0원) 및 운영 런북** · `docs/rehearsal-runbook.md` | ① `app.` · `api.` · `monitor.` 3종 도메인 HTTPS 연동 및 실시간 메트릭 그래프 확인, ② 비인가 접근(`/metrics` 외부 호출, Grafana 무인증 접근, Prometheus 9090 외부 접근, SSH) 차단 확인, ③ 앱·모니터링 서버 각각의 메모리·스왑 여유 실측, 앱 EC2 강제 종료 시 ASG 자동 복구 확인, Grafana 중지 시 앱 서버가 교체되지 않고 앱 3대의 수치가 한 대시보드에 모이는지 확인, ④ `dev` `destroy` 후 잔여 과금 리소스 0개와 생성·삭제 소요 시간을 실측해 런북에 기록한다. |
 
@@ -179,3 +180,23 @@ AWS 로그인이 필요 없는 검사를 [terraform-ci.yml](../.github/workflows
   - `shared/` 출력값 `db_subnet_ids`, `security_group_ids["db"]`를 모듈에 넘긴다. 가용 영역은 `aws_region`과 `primary_az_suffix`를 이어 만든다.
   - RDS는 마스터 암호를 7일마다 자동으로 바꾼다. 앱은 마스터 계정이 아니라 별도 DB 사용자로 연결한다. `INFRA-008`의 앱 역할에는 `db_master_secret_arn` 읽기 권한을 주지 않는다.
   - `demo`를 삭제하려면 `deletion_protection`을 먼저 끄고 적용해야 한다. 최종 스냅샷은 삭제 후에도 남아 저장 요금이 나가므로 보관 기한을 정한다.
+
+### INFRA-011 백엔드 모니터링 구성 (1단계)
+
+AWS 없이 만들 수 있는 부분을 `korus-backend`에 먼저 구현했다. FastAPI에 `/metrics`를 추가하고 `monitoring/`에 Prometheus·Grafana 설정과 FastAPI 대시보드를 넣었다. 로컬에서는 `compose.yaml`만 쓰고, 모니터링 서버에서는 `compose.server.yaml`을 함께 쓴다. ([이슈](https://github.com/korus-org/korus-backend/issues/19) · [PR](https://github.com/korus-org/korus-backend/pull/20) · `52419f4`)
+
+- 검증 결과 (로컬 Docker, AWS 접속 없음):
+  - `uv run pytest` 3개, `ruff check`, `ruff format --check`: 통과
+  - 서버용 설정을 모의 EC2 API에 연결하니 실행 중인 앱 서버 3대만 찾았다. 태그가 없는 서버, 종료된 서버, 모니터링 서버는 제외했고, 서버를 교체하면 새 서버를 자동으로 수집했다.
+  - Grafana는 로그인하지 않은 조회, 회원가입, 기본 암호 로그인을 모두 401로 거부했다. ALB가 붙이는 헤더를 넣은 HTTP 요청으로는 로그인과 대시보드 조회가 됐다.
+  - 요청이 몰린 상태의 메모리는 Grafana 257 MiB(상한 384 MiB), Prometheus 43 MiB(상한 256 MiB)였다.
+- **실제 AWS에는 배포하지 않았다.**
+- 다음 작업자가 알아야 할 점:
+  - `INFRA-006`은 `tg-app`(8000)과 `tg-grafana`(3000)를 HTTP로 만든다. 두 컨테이너 모두 HTTPS를 받지 않는다.
+  - Prometheus는 `Project=korus`와 `Role=app` 태그가 모두 있는 실행 중인 서버만 찾는다. provider의 `default_tags`는 [ASG가 만든 서버에 자동으로 붙지 않으므로](https://registry.terraform.io/providers/hashicorp/aws/latest/docs/data-sources/default_tags) `INFRA-008`에서 ASG의 `tag` 블록에 두 태그를 넣고 `propagate_at_launch = true`로 설정한다.
+  - AL2023 저장소에는 Docker만 있고 Compose가 없다. `INFRA-008`에서 [공식 릴리스](https://github.com/docker/compose/releases)의 실행 파일을 `/usr/local/lib/docker/cli-plugins/docker-compose`에 설치하고 버전과 체크섬을 고정한다. 2.24.4 이상이어야 하며, AL2023 컨테이너의 Docker 25.0.18과 Compose v5.8.1에서 서버용 Prometheus가 실행되는 것을 확인했다.
+  - Prometheus 컨테이너가 인스턴스 메타데이터에서 권한과 리전을 읽으므로 IMDSv2 hop limit은 2여야 한다. 두 이미지는 루트 볼륨 8GB 중 약 1.7GB를 쓴다.
+  - `INFRA-010`은 `monitoring/` 폴더 전체를 번들로 올리고 `docker compose -f compose.yaml -f compose.server.yaml up -d --remove-orphans --force-recreate`로 배포한다. `--force-recreate`가 없으면 설정 파일의 내용만 바뀐 배포가 반영되지 않는다. 수집한 수치는 볼륨에 남는다.
+  - `GRAFANA_ADMIN_PASSWORD`가 없으면 Compose가 실행을 거부한다. Parameter Store의 `grafana_admin_password`를 읽어 환경 변수로 넘긴다.
+  - 앱 컨테이너에는 `FORWARDED_ALLOW_IPS=10.42.0.0/16`을 설정한다. 없으면 FastAPI가 주소 끝의 `/`를 맞추는 리다이렉트를 `http://` 주소로 보내는데, ALB는 443만 받으므로 접속이 실패한다.
+  - 남은 작업은 `/ready`, 앱용 `Dockerfile`과 `compose.yaml`, `deploy.yml`, 실제 배포다.
