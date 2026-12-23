@@ -1,6 +1,6 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="1800" height="1210" viewBox="0 0 1800 1210" font-family="Pretendard, 'Malgun Gothic', 'Apple SD Gothic Neo', 'Segoe UI', sans-serif">
-<defs><marker id="a-web" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="11" markerHeight="11" markerUnits="userSpaceOnUse" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#2563eb"/></marker><marker id="a-sg" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="11" markerHeight="11" markerUnits="userSpaceOnUse" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#059669"/></marker><marker id="a-mon" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="11" markerHeight="11" markerUnits="userSpaceOnUse" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#7c3aed"/></marker><marker id="a-db" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="11" markerHeight="11" markerUnits="userSpaceOnUse" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#dc2626"/></marker><marker id="a-out" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="11" markerHeight="11" markerUnits="userSpaceOnUse" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#64748b"/></marker><marker id="a-s3" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="11" markerHeight="11" markerUnits="userSpaceOnUse" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#b45309"/></marker><filter id="sh" x="-10%" y="-10%" width="120%" height="130%"><feDropShadow dx="0" dy="3" stdDeviation="4" flood-color="#0f172a" flood-opacity="0.08"/></filter></defs>
-<rect x="0" y="0" width="1800" height="1210" rx="0" fill="#f8fafc" stroke="none" />
+<svg xmlns="http://www.w3.org/2000/svg" width="1800" height="1476" viewBox="0 0 1800 1476" font-family="Pretendard, 'Malgun Gothic', 'Apple SD Gothic Neo', 'Segoe UI', sans-serif">
+<defs><marker id="a-web" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="11" markerHeight="11" markerUnits="userSpaceOnUse" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#2563eb"/></marker><marker id="a-sg" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="11" markerHeight="11" markerUnits="userSpaceOnUse" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#059669"/></marker><marker id="a-mon" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="11" markerHeight="11" markerUnits="userSpaceOnUse" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#7c3aed"/></marker><marker id="a-db" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="11" markerHeight="11" markerUnits="userSpaceOnUse" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#dc2626"/></marker><marker id="a-out" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="11" markerHeight="11" markerUnits="userSpaceOnUse" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#64748b"/></marker><marker id="a-s3" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="11" markerHeight="11" markerUnits="userSpaceOnUse" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#b45309"/></marker><marker id="a-dc" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="11" markerHeight="11" markerUnits="userSpaceOnUse" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#5865f2"/></marker><filter id="sh" x="-10%" y="-10%" width="120%" height="130%"><feDropShadow dx="0" dy="3" stdDeviation="4" flood-color="#0f172a" flood-opacity="0.08"/></filter></defs>
+<rect x="0" y="0" width="1800" height="1476" rx="0" fill="#f8fafc" stroke="none" />
 <text x="40" y="52" font-size="30" fill="#0f172a" font-weight="800" text-anchor="start">KORUS RAG 인프라 아키텍처</text>
 <text x="40" y="82" font-size="15" fill="#64748b" font-weight="400" text-anchor="start">프라이빗 서브넷 + 보안 그룹(SG) 체이닝  ·  설계 기준도 (Terraform 구현 전 · docs/rag-infrastructure.md)</text>
 <rect x="280" y="108" width="1230" height="822" rx="18" fill="none" stroke="#94a3b8" stroke-width="1.5"/>
@@ -72,12 +72,13 @@
 <text x="68" y="643" font-size="12.5" fill="#475569" font-weight="400" text-anchor="start">IAM + MFA</text>
 <text x="68" y="663" font-size="12.5" fill="#475569" font-weight="400" text-anchor="start">Session Manager 접속</text>
 <text x="68" y="683" font-size="12.5" fill="#475569" font-weight="400" text-anchor="start">배스천·SSH 키 없음</text>
-<rect x="40" y="760" width="200" height="112" rx="12" fill="#ffffff" stroke="#cbd5e1" filter="url(#sh)"/>
+<rect x="40" y="760" width="200" height="132" rx="12" fill="#ffffff" stroke="#cbd5e1" filter="url(#sh)"/>
 <rect x="54" y="776" width="5" height="18" rx="2" fill="#64748b" stroke="none" />
 <text x="68" y="790" font-size="15.5" fill="#0f172a" font-weight="700" text-anchor="start">GitHub Actions</text>
 <text x="68" y="813" font-size="12.5" fill="#475569" font-weight="400" text-anchor="start">OIDC 단기 자격 증명</text>
 <text x="68" y="833" font-size="12.5" fill="#475569" font-weight="400" text-anchor="start">장기 Access Key 없음</text>
 <text x="68" y="853" font-size="12.5" fill="#475569" font-weight="400" text-anchor="start">SSM Run Command 배포</text>
+<text x="68" y="873" font-size="12.5" fill="#5865f2" font-weight="700" text-anchor="start">배포 결과 → Discord</text>
 <rect x="1550" y="225" width="210" height="92" rx="12" fill="#ffffff" stroke="#cbd5e1" filter="url(#sh)"/>
 <rect x="1564" y="241" width="5" height="18" rx="2" fill="#64748b" stroke="none" />
 <text x="1578" y="255" font-size="15.5" fill="#0f172a" font-weight="700" text-anchor="start">외부 LLM API</text>
@@ -174,4 +175,72 @@
 <text x="1144" y="1152" font-size="15" fill="#dc2626" font-weight="800" text-anchor="start">✕</text>
 <text x="1170" y="1152" font-size="14" fill="#0f172a" font-weight="700" text-anchor="start">SSH 접속</text>
 <text x="1736" y="1152" font-size="12.5" fill="#64748b" font-weight="400" text-anchor="end">22 포트 규칙 없음</text>
+<rect x="1550" y="395" width="210" height="112" rx="12" fill="#ffffff" stroke="#cbd5e1" filter="url(#sh)"/>
+<rect x="1564" y="411" width="5" height="18" rx="2" fill="#5865f2" stroke="none" />
+<text x="1578" y="425" font-size="15.5" fill="#0f172a" font-weight="700" text-anchor="start">Discord (팀 채널)</text>
+<text x="1578" y="448" font-size="12.5" fill="#475569" font-weight="400" text-anchor="start">#서버-알림  장애 · 복구</text>
+<text x="1578" y="468" font-size="12.5" fill="#475569" font-weight="400" text-anchor="start">#배포-알림  배포 결과</text>
+<text x="1578" y="488" font-size="12.5" fill="#475569" font-weight="400" text-anchor="start">웹훅 · HTTPS 443</text>
+<path d="M1530,262 L1530,451 L1542,451" fill="none" stroke="#5865f2" stroke-width="2.5"  marker-end="url(#a-dc)"/>
+<text x="1541" y="362" font-size="12.5" fill="#5865f2" font-weight="700" text-anchor="start">Grafana 장애 알림</text>
+<rect x="40" y="1202" width="1720" height="250" rx="16" fill="#ffffff" stroke="#c7d2fe" stroke-width="2"/>
+<text x="64" y="1236" font-size="17" fill="#4338ca" font-weight="800" text-anchor="start">CI/CD 파이프라인과 디스코드 알림</text>
+<rect x="64" y="1276" width="66" height="32" rx="8" fill="#4338ca" stroke="none" />
+<text x="97" y="1297" font-size="14" fill="#ffffff" font-weight="700" text-anchor="middle">배포</text>
+<rect x="154" y="1256" width="232" height="72" rx="12" fill="#ffffff" stroke="#cbd5e1" filter="url(#sh)"/>
+<rect x="168" y="1272" width="5" height="18" rx="2" fill="#0f172a" stroke="none" />
+<text x="182" y="1286" font-size="15.5" fill="#0f172a" font-weight="700" text-anchor="start">main 병합</text>
+<text x="182" y="1309" font-size="12.5" fill="#475569" font-weight="400" text-anchor="start">backend 릴리스</text>
+<rect x="422" y="1256" width="232" height="72" rx="12" fill="#ffffff" stroke="#cbd5e1" filter="url(#sh)"/>
+<rect x="436" y="1272" width="5" height="18" rx="2" fill="#64748b" stroke="none" />
+<text x="450" y="1286" font-size="15.5" fill="#0f172a" font-weight="700" text-anchor="start">GitHub Actions</text>
+<text x="450" y="1309" font-size="12.5" fill="#475569" font-weight="400" text-anchor="start">테스트 · 이미지 빌드</text>
+<path d="M386,1292 L416,1292" fill="none" stroke="#64748b" stroke-width="2.5" marker-end="url(#a-out)"/>
+<rect x="690" y="1256" width="232" height="72" rx="12" fill="#ffffff" stroke="#cbd5e1" filter="url(#sh)"/>
+<rect x="704" y="1272" width="5" height="18" rx="2" fill="#64748b" stroke="none" />
+<text x="718" y="1286" font-size="15.5" fill="#0f172a" font-weight="700" text-anchor="start">ECR</text>
+<text x="718" y="1309" font-size="12.5" fill="#475569" font-weight="400" text-anchor="start">이미지 저장</text>
+<path d="M654,1292 L684,1292" fill="none" stroke="#64748b" stroke-width="2.5" marker-end="url(#a-out)"/>
+<rect x="958" y="1256" width="232" height="72" rx="12" fill="#ffffff" stroke="#cbd5e1" filter="url(#sh)"/>
+<rect x="972" y="1272" width="5" height="18" rx="2" fill="#64748b" stroke="none" />
+<text x="986" y="1286" font-size="15.5" fill="#0f172a" font-weight="700" text-anchor="start">SSM Run Command</text>
+<text x="986" y="1309" font-size="12.5" fill="#475569" font-weight="400" text-anchor="start">앱 · 모니터링 서버에 배포</text>
+<path d="M922,1292 L952,1292" fill="none" stroke="#64748b" stroke-width="2.5" marker-end="url(#a-out)"/>
+<rect x="1226" y="1256" width="232" height="72" rx="12" fill="#ffffff" stroke="#cbd5e1" filter="url(#sh)"/>
+<rect x="1240" y="1272" width="5" height="18" rx="2" fill="#059669" stroke="none" />
+<text x="1254" y="1286" font-size="15.5" fill="#0f172a" font-weight="700" text-anchor="start">헬스 체크</text>
+<text x="1254" y="1309" font-size="12.5" fill="#475569" font-weight="400" text-anchor="start">실패하면 이전 버전으로 롤백</text>
+<path d="M1190,1292 L1220,1292" fill="none" stroke="#64748b" stroke-width="2.5" marker-end="url(#a-out)"/>
+<rect x="1494" y="1256" width="232" height="72" rx="12" fill="#ffffff" stroke="#cbd5e1" filter="url(#sh)"/>
+<rect x="1508" y="1272" width="5" height="18" rx="2" fill="#5865f2" stroke="none" />
+<text x="1522" y="1286" font-size="15.5" fill="#0f172a" font-weight="700" text-anchor="start">Discord #배포-알림</text>
+<text x="1522" y="1309" font-size="12.5" fill="#475569" font-weight="400" text-anchor="start">Actions가 성공 · 실패 전송</text>
+<path d="M1458,1292 L1488,1292" fill="none" stroke="#5865f2" stroke-width="2.5" marker-end="url(#a-dc)"/>
+<rect x="64" y="1364" width="66" height="32" rx="8" fill="#dc2626" stroke="none" />
+<text x="97" y="1385" font-size="14" fill="#ffffff" font-weight="700" text-anchor="middle">장애</text>
+<rect x="154" y="1344" width="232" height="72" rx="12" fill="#ffffff" stroke="#cbd5e1" filter="url(#sh)"/>
+<rect x="168" y="1360" width="5" height="18" rx="2" fill="#dc2626" stroke="none" />
+<text x="182" y="1374" font-size="15.5" fill="#0f172a" font-weight="700" text-anchor="start">앱 서버 이상</text>
+<text x="182" y="1397" font-size="12.5" fill="#475569" font-weight="400" text-anchor="start">무응답 · 5xx · 응답 지연</text>
+<rect x="422" y="1344" width="232" height="72" rx="12" fill="#ffffff" stroke="#cbd5e1" filter="url(#sh)"/>
+<rect x="436" y="1360" width="5" height="18" rx="2" fill="#7c3aed" stroke="none" />
+<text x="450" y="1374" font-size="15.5" fill="#0f172a" font-weight="700" text-anchor="start">Prometheus</text>
+<text x="450" y="1397" font-size="12.5" fill="#475569" font-weight="400" text-anchor="start">15초마다 /metrics 수집</text>
+<path d="M386,1380 L416,1380" fill="none" stroke="#64748b" stroke-width="2.5" marker-end="url(#a-out)"/>
+<rect x="690" y="1344" width="232" height="72" rx="12" fill="#ffffff" stroke="#cbd5e1" filter="url(#sh)"/>
+<rect x="704" y="1360" width="5" height="18" rx="2" fill="#7c3aed" stroke="none" />
+<text x="718" y="1374" font-size="15.5" fill="#0f172a" font-weight="700" text-anchor="start">Grafana</text>
+<text x="718" y="1397" font-size="12.5" fill="#475569" font-weight="400" text-anchor="start">알림 조건 확인</text>
+<path d="M654,1380 L684,1380" fill="none" stroke="#64748b" stroke-width="2.5" marker-end="url(#a-out)"/>
+<rect x="958" y="1344" width="232" height="72" rx="12" fill="#ffffff" stroke="#cbd5e1" filter="url(#sh)"/>
+<rect x="972" y="1360" width="5" height="18" rx="2" fill="#64748b" stroke="none" />
+<text x="986" y="1374" font-size="15.5" fill="#0f172a" font-weight="700" text-anchor="start">NAT Gateway</text>
+<text x="986" y="1397" font-size="12.5" fill="#475569" font-weight="400" text-anchor="start">나가는 HTTPS 443</text>
+<path d="M922,1380 L952,1380" fill="none" stroke="#64748b" stroke-width="2.5" marker-end="url(#a-out)"/>
+<rect x="1494" y="1344" width="232" height="72" rx="12" fill="#ffffff" stroke="#cbd5e1" filter="url(#sh)"/>
+<rect x="1508" y="1360" width="5" height="18" rx="2" fill="#5865f2" stroke="none" />
+<text x="1522" y="1374" font-size="15.5" fill="#0f172a" font-weight="700" text-anchor="start">Discord #서버-알림</text>
+<text x="1522" y="1397" font-size="12.5" fill="#475569" font-weight="400" text-anchor="start">Grafana가 장애 · 복구 전송</text>
+<path d="M1190,1380 L1488,1380" fill="none" stroke="#5865f2" stroke-width="2.5" marker-end="url(#a-dc)"/>
+<text x="154" y="1438" font-size="13" fill="#64748b" font-weight="400" text-anchor="start">모니터링 서버가 멈추면 Grafana도 알림을 보낼 수 없으므로 CloudWatch 경보를 SNS 이메일로 받습니다.</text>
 </svg>
