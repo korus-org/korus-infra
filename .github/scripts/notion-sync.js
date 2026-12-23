@@ -62,6 +62,9 @@ const MAX_CHILD_BLOCKS = 90;
 const MAX_TEXT = 2000;
 const MAX_WORK_PRS_IN_PAGE = 3;
 
+// 다른 실행과 같은 페이지를 동시에 고쳤을 때 다시 시도하는 횟수
+const MAX_CONFLICT_ATTEMPTS = 4;
+
 const PR_FIELDS = 'number title body url state isDraft headRefName baseRefName updatedAt author { login }';
 
 const ISSUE_QUERY = `
@@ -394,9 +397,9 @@ function buildProperties(item) {
   };
 }
 
-function createNotionClient(token, dataSourceId) {
-  const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
+function createNotionClient(token, dataSourceId) {
   async function request(method, path, body) {
     for (let attempt = 1; ; attempt += 1) {
       const res = await fetch(`${NOTION_API}${path}`, {
@@ -412,7 +415,11 @@ function createNotionClient(token, dataSourceId) {
 
       const retryable = res.status === 429 || res.status === 409 || res.status >= 500;
       if (!retryable || attempt >= 5) {
-        throw new Error(`Notion API ${method} ${path} 실패 (${res.status}): ${await res.text()}`);
+        const text = await res.text();
+        const error = new Error(`Notion API ${method} ${path} 실패 (${res.status}): ${text}`);
+        // 지우려는 블록이 이미 지워졌다면 다른 실행이 같은 페이지를 고치는 중입니다.
+        error.conflict = method === 'DELETE' && res.status === 400 && text.includes('archived');
+        throw error;
       }
       const retryAfter = Number(res.headers.get('retry-after'));
       await sleep((retryAfter > 0 ? retryAfter : 2 ** attempt) * 1000);
@@ -637,6 +644,21 @@ module.exports = async ({ github, context, core }) => {
     }
   }
 
+  // PR 병합, 이슈 닫힘, 브랜치 삭제는 거의 동시에 일어나 여러 실행이 같은 페이지를 고칠 수 있습니다.
+  // 겹치면 잠시 기다린 뒤 GitHub의 현재 상태부터 다시 읽습니다. 그냥 넘어가면 본문이 두 번 들어갈 수 있습니다.
+  async function retryOnConflict(task) {
+    for (let attempt = 1; ; attempt += 1) {
+      try {
+        return await task();
+      } catch (err) {
+        if (!err.conflict || attempt >= MAX_CONFLICT_ATTEMPTS) throw err;
+        core.info('다른 실행이 같은 페이지를 고치고 있어 잠시 뒤 다시 동기화합니다.');
+        await sleep((5 + Math.random() * 5) * 1000);
+        repoPrsCache.clear();
+      }
+    }
+  }
+
   async function syncAll() {
     const items = await github.paginate(github.rest.issues.listForRepo, {
       owner,
@@ -648,8 +670,8 @@ module.exports = async ({ github, context, core }) => {
     const failed = [];
     for (const item of items) {
       try {
-        if (item.pull_request) await syncPull(item.number);
-        else await syncIssue(repo, item.number);
+        if (item.pull_request) await retryOnConflict(() => syncPull(item.number));
+        else await retryOnConflict(() => syncIssue(repo, item.number));
       } catch (err) {
         failed.push(item.number);
         core.warning(`${repo}#${item.number} 동기화 실패: ${err.message}`);
@@ -664,19 +686,19 @@ module.exports = async ({ github, context, core }) => {
         await notion.remove(repo, payload.issue.number);
         core.info(`이슈 ${repo}#${payload.issue.number} → Notion에서 삭제`);
       } else {
-        await syncIssue(repo, payload.issue.number);
+        await retryOnConflict(() => syncIssue(repo, payload.issue.number));
       }
       break;
 
     case 'pull_request':
-      await syncPull(payload.pull_request.number);
+      await retryOnConflict(() => syncPull(payload.pull_request.number));
       break;
 
     case 'create':
     case 'delete': {
       // 작업 브랜치가 생기면 "진행 중", 지워지면 다시 계산
       const number = payload.ref_type === 'branch' ? branchIssueNumber(payload.ref) : null;
-      if (number) await syncIssue(repo, number);
+      if (number) await retryOnConflict(() => syncIssue(repo, number));
       else core.info(`이슈 번호가 없는 ref라 건너뜁니다: ${payload.ref}`);
       break;
     }
