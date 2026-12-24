@@ -18,8 +18,10 @@ terraform.rc
 !*.tfvars.example
 !*.tfvars.json.example
 
-# Terraform backend 설정 (AWS 계정 ID 포함, backend.hcl.example만 커밋)
+# Terraform backend 설정 (AWS 계정 ID 포함, *.example만 커밋)
+# shared/backend.tf는 계정 ID 없이 key만 두므로 커밋합니다.
 backend.hcl
+/bootstrap/backend.tf
 
 # Environment & local credentials / certificates
 .env

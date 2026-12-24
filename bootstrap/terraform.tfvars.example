@@ -3,7 +3,7 @@
 #   export TF_VAR_budget_alert_email="your-team-alert@example.com"
 
 project                  = "korus"
-aws_region               = "ap-northeast-2" # 조직 SCP 제한 계정인 경우 "ap-southeast-2"
+aws_region               = "ap-southeast-2" # 서울로 전환할 때는 "ap-northeast-2"
 monthly_budget_limit_usd = "45"
 
 # 계정에 이미 token.actions.githubusercontent.com OIDC Provider가 있다면 false로 변경

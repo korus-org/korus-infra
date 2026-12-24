@@ -10,9 +10,9 @@ variable "project" {
 }
 
 variable "aws_region" {
-  description = "배포 대상 AWS 리전 (서울 ap-northeast-2 기본, 조직 SCP 제한 계정에서는 시드니 ap-southeast-2 사용)"
+  description = "배포 대상 AWS 리전 (시드니로 시작하고 나중에 서울 ap-northeast-2로 전환)"
   type        = string
-  default     = "ap-northeast-2"
+  default     = "ap-southeast-2"
 
   validation {
     condition     = contains(["ap-northeast-2", "ap-southeast-2"], var.aws_region)
