@@ -33,8 +33,8 @@
 cd bootstrap
 export TF_VAR_budget_alert_email="alert@example.com"
 
-# 서울 리전 허용 계정인 경우 기본값(ap-northeast-2) 사용
-# 조직 SCP로 시드니만 허용된 계정인 경우 -var="aws_region=ap-southeast-2" 추가
+# 기본 리전은 시드니(ap-southeast-2)입니다.
+# 서울로 전환할 때는 -var="aws_region=ap-northeast-2" 추가
 terraform init
 terraform apply
 ```
@@ -55,6 +55,20 @@ terraform init -migrate-state
 rm -f terraform.tfstate terraform.tfstate.backup
 terraform plan # "No changes. Your infrastructure matches the configuration." 확인
 ```
+
+`backend.tf`에는 AWS 계정 ID가 들어가므로 커밋하지 않습니다.
+
+---
+
+## AWS 접속 없이 검증
+
+```bash
+terraform init -backend=false
+terraform validate
+terraform test
+```
+
+`backend.tf`를 만들기 전이나 새로 받은 저장소에서 실행합니다.
 
 ---
 

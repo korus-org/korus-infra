@@ -133,7 +133,7 @@ flowchart TD
   - `terraform fmt -check -recursive`: 통과
   - `terraform validate`: 통과 (`Success! The configuration is valid.`)
   - 실제 AWS 읽기 전용 `terraform plan -var="aws_region=ap-southeast-2"`: 통과 (`Plan: 8 to add, 0 to change, 0 to destroy`, 리소스 삭제·교체 0건)
-- **실제 리소스 생성(`apply`) 대기 안내**: 현재 조직 계정의 시드니(`ap-southeast-2`)에 먼저 배포하고 나중에 서울로 전환한다. `aws_region` 기본값은 서울이므로 `plan`과 `apply`에 `-var="aws_region=ap-southeast-2"`를 붙인다. 예산 알림 수신 이메일(`TF_VAR_budget_alert_email`)을 확정한 뒤 [bootstrap/README.md](../bootstrap/README.md)의 3단계 명령으로 최초 1회 `apply` 및 `terraform init -migrate-state`를 실행하면 `INFRA-002`가 최종 완료되며 출력된 `tfstate_bucket_name`·`github_oidc_provider_arn`을 `INFRA-003`~`005`(`shared/`)에서 사용한다.
+- **실제 리소스 생성(`apply`) 대기 안내**: 현재 조직 계정의 시드니(`ap-southeast-2`)에 먼저 배포하고 나중에 서울로 전환한다. `aws_region` 기본값은 `shared/`와 같은 시드니다(#37에서 변경). 위 검증 결과에는 변경 전 명령을 그대로 남겼다. 예산 알림 수신 이메일(`TF_VAR_budget_alert_email`)을 확정한 뒤 [bootstrap/README.md](../bootstrap/README.md)의 3단계 명령으로 최초 1회 `apply` 및 `terraform init -migrate-state`를 실행하면 `INFRA-002`가 최종 완료되며 출력된 `tfstate_bucket_name`·`github_oidc_provider_arn`을 `INFRA-003`~`005`(`shared/`)에서 사용한다.
 
 ### INFRA-003 VPC와 보안 그룹 (`shared/`)
 
