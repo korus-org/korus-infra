@@ -15,6 +15,15 @@ variables {
   db_subnet_ids             = { a = "subnet-0000000000000000a", c = "subnet-0000000000000000c" }
   db_security_group_id      = "sg-0000000000000000d"
   primary_availability_zone = "ap-southeast-2a"
+
+  # 아래는 RDS와 관계없지만 모듈의 필수 변수라서 넣습니다.
+  vpc_id                = "vpc-00000000000000000"
+  public_subnet_ids     = { a = "subnet-0000000000000001a", c = "subnet-0000000000000001c" }
+  app_route_table_ids   = { a = "rtb-0000000000000000a", c = "rtb-0000000000000000c" }
+  alb_security_group_id = "sg-0000000000000000a"
+  domain_name           = "example.com"
+  route53_zone_id       = "Z0000000000000000000"
+  acm_certificate_arn   = "arn:aws:acm:ap-southeast-2:123456789012:certificate/00000000-0000-0000-0000-000000000000"
 }
 
 run "rds_is_off_by_default" {
