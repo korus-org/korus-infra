@@ -10,7 +10,7 @@
 | --- | --- |
 | 일정 | 개발용 Terraform 환경은 매일 사용 후 `destroy`한다. 시연 환경은 별도 상태로 분리해 7일 동안 야간 종료와 일일 삭제를 적용하지 않는다. |
 | EC2 | 스터디의 `t3.small`에서 **`t3.micro`(x86_64, 1 GiB) 1대**로 줄인다. 부하에 따라 앱은 총 3대까지 확장한다. |
-| 모니터링 | Prometheus와 Grafana는 앱 ASG 밖의 **전용 `t3.micro` 1대**에서 실행한다. 35일 동안 약 4,900~5,500원이 더 든다. |
+| 모니터링 | Prometheus·Grafana·Loki는 앱 ASG 밖의 **전용 `t3.small`(2 GiB) 1대**에서 실행하고, 각 앱 서버(`t3.micro`)의 `Alloy`가 Docker JSON 로그를 Loki(`:3100`)로 전송한다. `t3.micro` 대비 35일 동안 약 4,500~5,500원이 더 든다. |
 | 네트워크와 DB | 공개 ALB, 사설 FastAPI, 비공개 RDS PostgreSQL을 쓴다. 외부 API 호출에는 NAT Gateway 1개를 둔다. |
 | 통신 방식 | 인터넷에서 ALB까지는 HTTPS를 쓰고, VPC 안에서 앱과 Grafana로 가는 연결은 HTTP를 쓴다. DB 연결과 외부 API 호출은 TLS를 유지한다. |
 | 가용성 | ALB와 앱 배치 후보지는 2개 가용 영역(AZ)이다. NAT는 1개, RDS는 Single-AZ다. AZ 장애나 단일 앱 교체 중에는 중단될 수 있다. |
@@ -69,8 +69,8 @@ flowchart TB
 | 전용 보안 그룹 | 인바운드 | 새 연결에 허용할 아웃바운드 |
 | --- | --- | --- |
 | `sg-alb` | 인터넷 TCP 443. 노트북 사용 시 TCP 8443을 추가하고 가능한 경우 워커 출발지로 제한 | `sg-app` TCP 8000과 `sg-monitor` TCP 3000으로 요청과 상태 검사 |
-| `sg-app` | `sg-alb`와 `sg-monitor`의 TCP 8000만 | `sg-db` TCP 5432, 외부 HTTPS TCP 443. S3 트래픽은 엔드포인트 경로를 따른다. |
-| `sg-monitor` | `sg-alb` TCP 3000만 | `sg-app` TCP 8000으로 `/metrics` 수집, 외부 HTTPS TCP 443 |
+| `sg-app` | `sg-alb`와 `sg-monitor`의 TCP 8000만 | `sg-db` TCP 5432, `sg-monitor` TCP 3100(`Alloy → Loki` 로그 전송), 외부 HTTPS TCP 443. S3 트래픽은 엔드포인트 경로를 따른다. |
+| `sg-monitor` | `sg-alb` TCP 3000과 `sg-app` TCP 3100(`Loki` 수신)만 | `sg-app` TCP 8000으로 `/metrics` 수집, 외부 HTTPS TCP 443 |
 | `sg-db` | `sg-app` TCP 5432만 | 별도 신규 송신 규칙 없음 |
 
 - [SG 참조](https://docs.aws.amazon.com/vpc/latest/userguide/security-group-rules.html)는 단계마다 독립적이다. ALB가 DB에 직접 연결할 수 없다. 같은 VPC의 다른 서버도 `sg-app`이 없으면 DB에 들어가지 못한다. 이 SG를 무관한 인스턴스에 붙일 권한도 제한한다.

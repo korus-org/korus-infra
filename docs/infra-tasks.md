@@ -12,8 +12,9 @@
 | --- | --- | --- |
 | **3종 커스텀 도메인** | `app.<도메인>`(프론트) · `api.<도메인>`(백엔드) · `monitor.<도메인>`(모니터링) | 와일드카드 ACM 인증서(`*.<도메인>`) 1개로 통합 적용. 단일 ALB HTTPS(443) 호스트 기반 라우팅으로 추가 ALB 비용 0원 유지 |
 | **리전** | **시드니 `ap-southeast-2`로 시작, 이후 서울 `ap-northeast-2`로 전환** | 현재 조직 계정은 SCP로 서울이 차단돼 있어 시드니에 먼저 배포. 리전과 가용 영역은 변수로만 지정하고 코드에 고정하지 않음. 리전별 자원(VPC, ACM 인증서, S3, ECR, Parameter Store)은 옮겨지지 않으므로 서울 전환 시 새로 생성 |
-| **백엔드 배포 단위** | **앱 서버(더미 FastAPI)와 모니터링 서버(`Prometheus` + `Grafana`) 분리** | 앱은 ASG 1~3대, 모니터링은 ASG 밖 전용 `t3.micro` 1대에서 각각 `Docker Compose`로 실행. Grafana 장애가 앱 서버 교체로 번지지 않고 앱이 여러 대여도 수치가 한곳에 모임. `korus-backend`에서 이미지와 `compose.yaml`·프로비저닝 설정을 관리하고, `korus-infra`의 SSM 배포 체계로 서버별 배포·헬스 검증·롤백 |
-| **모니터링 보안 경계** | `Grafana`(`3000`)만 `monitor.<도메인>`으로 연결, `Prometheus`(`9090`)와 `/metrics`는 외부 완전 차단 | Grafana는 Parameter Store `SecureString` 관리자 암호 주입 + 회원가입·익명 접속 비활성화(`enable_monitor_ingress` 토글로 필요 시 외부 노출 즉시 차단 가능) |
+| **백엔드·관측 배포 단위** | **앱 서버(`FastAPI + Alloy`)와 모니터링 서버(`Prometheus + Grafana + Loki`) 분리** | 앱은 ASG `t3.micro` 1~3대(`FastAPI` + Docker JSON 로그를 보내는 경량 `Alloy`), 모니터링은 ASG 밖 전용 **`t3.small` 1대**(`Prometheus` + `Grafana` + `Loki` + Discord 알림)에서 실행. 앱 서버가 스케일 인·교체되어도 메트릭과 `request_id` 로그가 모니터링 서버에 보존되며, `korus-infra`의 SSM 배포 체계로 서버별 배포·헬스 검증·롤백 |
+| **모니터링 보안 경계** | `Grafana`(`3000`)만 `monitor.<도메인>`으로 연결, `Prometheus`(`9090`)·`Loki`(`3100`)·`/metrics`는 외부 완전 차단 | `Loki`(`3100`)는 `sg-app`에서 오는 내부 로그 푸시만 허용. Grafana는 Parameter Store `SecureString` 관리자 암호·Discord 웹훅 주입 + 회원가입·익명 접속 비활성화(`enable_monitor_ingress` 토글로 외부 노출 즉시 차단 가능) |
+| **인프라 PR 보안 검증** | **`TFLint` + `Trivy IaC` 정적 보안 스캔 적용 (DevSecOps)** | `korus-infra` PR마다 `fmt · validate · test`에 더해 `TFLint`와 `Trivy IaC`로 퍼블릭 노출·미암호화·과도한 SG 포트 개방을 배포 전에 자동 차단 |
 | **통신 구간별 암호화** | **인터넷 구간은 HTTPS, VPC 안에서 앱·Grafana로 가는 연결은 HTTP** | TLS는 ALB 443(ACM 인증서)에서 끝내고 `tg-app`(8000)과 `tg-grafana`(3000)는 HTTP로 구성. 서버에는 인증서를 두지 않고 SG로 접근 제한. RDS(`rds.force_ssl = 1`)와 외부 API 호출은 TLS 유지. [결정 이유](rag-infrastructure.md#vpc-안에서는-http를-쓰는-이유) |
 | **RDS 기동 정책** | **코드는 완성하되 기본값 `enable_rds = false`로 비활성화** | 선행 인프라 구축 단계에서는 일일 `dev/` 생성·삭제 시간(약 15분 단축)과 비용을 절약하고, 백엔드 DB 작업 착수 시 `enable_rds = true` 한 줄로 즉시 기동 |
 | **후속 단계 분리** | 실제 RAG 색인·검색 API, 집 노트북 워커(`worker.<도메인>:8443`)는 제외 | 인프라 코드에는 확장용 변수 토글(`enable_rds`, `enable_worker_mtls`)만 열어 두어 추후 재설계 없이 활성화 |
@@ -36,18 +37,18 @@
 ```mermaid
 flowchart TD
     I001["INFRA-001 사전 점검 및 korus-infra 기본 설정"] --> I002["INFRA-002 bootstrap 원격 State · OIDC · Budgets"]
-    I002 --> I003["INFRA-003 shared VPC · S3 Endpoint · SG 체이닝 (8000·3000·5432)"]
+    I002 --> I003["INFRA-003 shared VPC · S3 Endpoint · SG 체이닝 (8000·3000·3100·5432)"]
     I003 --> I004["INFRA-004 shared Route 53 · 와일드카드 ACM · S3 · ECR · SSM"]
-    I004 --> I005["INFRA-005 shared GitHub OIDC 역할 5종 · Terraform CI/CD"]
+    I004 --> I005["INFRA-005 shared OIDC 역할 · TFLint/Trivy 보안 CI · Terraform CD"]
     I003 --> I006["INFRA-006 모듈 Edge (NAT · ALB api/monitor 호스트 라우팅)"]
     I004 --> I006
     I003 --> I007["INFRA-007 모듈 DB (격리 RDS 코드 · enable_rds=false 기본)"]
-    I006 --> I008["INFRA-008 모듈 Compute (앱 ASG · 모니터링 EC2 · 스왑 · 경보)"]
+    I006 --> I008["INFRA-008 모듈 Compute (앱 ASG+Alloy · 모니터링 t3.small+Loki · 경보)"]
     I007 --> I008
     I005 --> I009["INFRA-009 dev/ · demo/ 상태 분리 및 일일 생성·삭제 워크플로"]
     I008 --> I009
-    I009 --> I010["INFRA-010 SSM 앱·모니터링 서버별 배포·롤백"]
-    I010 --> I011["INFRA-011 백엔드 연동 — 더미 FastAPI + Prometheus/Grafana 배포"]
+    I009 --> I010["INFRA-010 SSM 앱(FastAPI+Alloy)·모니터링(PLG) 배포·롤백"]
+    I010 --> I011["INFRA-011 백엔드 연동 — FastAPI + Prometheus/Grafana/Loki/Alloy 배포"]
     I010 --> I012["INFRA-012 프론트 연동 — Vercel 배포 + 3종 도메인 HTTPS E2E"]
     I011 --> I013["INFRA-013 통합 리허설(3종 도메인·대시보드·복구·삭제 0원) 및 런북"]
     I012 --> I013
@@ -70,9 +71,9 @@ flowchart TD
 
 | 코드 | 상태 | 담당 작업과 주요 산출물 | 완료 기준 |
 | --- | --- | --- | --- |
-| `INFRA-003` | 검증 대기 | **VPC 3계층 서브넷·S3 엔드포인트·SG 체이닝** · `shared/backend.tf`, `versions.tf`, `variables.tf`, `network.tf`, `security_groups.tf`, `outputs.tf`, `tests/network.tftest.hcl`, `README.md` | VPC(`10.42.0.0/16`)와 AZ A·C의 퍼블릭·앱·DB 서브넷 6개, IGW, 라우팅 테이블, S3 Gateway Endpoint(배포 번들·문서 버킷 + ECR S3 레이어 읽기 정책)가 생성된다. `sg-alb`(443 인바운드 → `sg-app` 8000 및 `sg-monitor` 3000 아웃바운드), `sg-app`(`sg-alb`·`sg-monitor` 8000 인바운드 → `sg-db` 5432 및 외부 443 아웃바운드), `sg-monitor`(`sg-alb` 3000 인바운드 → `sg-app` 8000 및 외부 443 아웃바운드), `sg-db`(`sg-app` 5432 인바운드 전용)가 직전 SG만 참조하며, Prometheus(9090)·SSH(22)·기본 전체 송신 규칙과 DB 인터넷 경로가 없다. |
-| `INFRA-004` | 대기 | **커스텀 도메인·와일드카드 ACM·저장소·관측 기반** · `shared/dns_acm.tf`, `storage_registry.tf`, `observability.tf` | Route 53 호스팅 영역과 `<도메인>` + `*.<도메인>` 와일드카드 ACM 인증서가 DNS 검증으로 `ISSUED` 상태가 된다(`app`, `api`, `monitor` 공용). 비공개 S3 버킷(배포 설정 번들 및 추후 문서·CA 보관용), ECR(`korus-backend` + 이미지 수명주기 정책), Parameter Store 경로 틀(`/korus/dev/*`, `/korus/demo/*` — 이미지 다이제스트 placeholder 포함, `grafana_admin_password` `SecureString`은 CLI로 별도 주입), CloudWatch 로그 그룹(14일 보관), SNS 경보 토픽이 생성된다. |
-| `INFRA-005` | 진행 중 | **GitHub OIDC 역할 분리와 `korus-infra` CI/CD** · `shared/iam_ci.tf`, `.github/workflows/terraform-ci.yml`, `.github/workflows/shared-apply.yml` | `var.github_org` 변수 기반 OIDC 역할 5종(`infra-plan`, `infra-shared-apply`, `infra-dev-lifecycle`, `infra-demo-apply`, `backend-deploy`)이 최소 권한으로 생성된다(`backend-deploy`는 ECR push + 배포 번들 S3 업로드 + Parameter Store 다이제스트 갱신 + 대상 EC2 SSM `SendCommand` 허용). `korus-infra` PR 시 `plan` 코멘트, `main` 머지 시 `shared` 반영 워크플로가 동작한다. |
+| `INFRA-003` | 검증 대기 | **VPC 3계층 서브넷·S3 엔드포인트·SG 체이닝** · `shared/backend.tf`, `versions.tf`, `variables.tf`, `network.tf`, `security_groups.tf`, `outputs.tf`, `tests/network.tftest.hcl`, `README.md` | VPC(`10.42.0.0/16`)와 AZ A·C의 퍼블릭·앱·DB 서브넷 6개, IGW, 라우팅 테이블, S3 Gateway Endpoint(배포 번들·문서 버킷 + ECR S3 레이어 읽기 정책)가 생성된다. `sg-alb`(443 인바운드 → `sg-app` 8000 및 `sg-monitor` 3000 아웃바운드), `sg-app`(`sg-alb`·`sg-monitor` 8000 인바운드 → `sg-db` 5432, `sg-monitor` 3100 Alloy 로그 전송 및 외부 443 아웃바운드), `sg-monitor`(`sg-alb` 3000 및 `sg-app` 3100 Loki 인바운드 → `sg-app` 8000 및 외부 443 아웃바운드), `sg-db`(`sg-app` 5432 인바운드 전용)가 직전 SG만 참조하며, Prometheus(9090)·외부 Loki(3100)·SSH(22)·기본 전체 송신 규칙과 DB 인터넷 경로가 없다. *(기존 PR #21 코드에 `sg-app → sg-monitor` TCP 3100 규칙을 `INFRA-008` 착수 시 함께 보강)* |
+| `INFRA-004` | 대기 | **커스텀 도메인·와일드카드 ACM·저장소·관측 기반** · `shared/dns_acm.tf`, `storage_registry.tf`, `observability.tf` | Route 53 호스팅 영역과 `<도메인>` + `*.<도메인>` 와일드카드 ACM 인증서가 DNS 검증으로 `ISSUED` 상태가 된다(`app`, `api`, `monitor` 공용). 비공개 S3 버킷(배포 설정 번들 및 추후 문서·CA 보관용), ECR(`korus-backend` + 이미지 수명주기 정책), Parameter Store 경로 틀(`/korus/dev/*`, `/korus/demo/*` — 이미지 다이제스트 placeholder 포함, `grafana_admin_password`·`discord_webhook_url` `SecureString`은 CLI로 별도 주입), CloudWatch 로그 그룹(14일 보관), SNS 경보 토픽이 생성된다. |
+| `INFRA-005` | 진행 중 | **GitHub OIDC 역할 분리 · `TFLint`/`Trivy IaC` 보안 스캔 · `korus-infra` CI/CD** · `.tflint.hcl`, `shared/iam_ci.tf`, `.github/workflows/terraform-ci.yml`, `.github/workflows/shared-apply.yml` | PR마다 `fmt · validate · test`와 함께 **`TFLint` 및 `Trivy IaC` 정적 보안 스캔**(퍼블릭 S3, 과도한 SG 포트, 미암호화 볼륨, IMDSv1 차단)이 자동 실행된다. `var.github_org` 변수 기반 OIDC 역할 5종(`infra-plan`, `infra-shared-apply`, `infra-dev-lifecycle`, `infra-demo-apply`, `backend-deploy`)이 최소 권한으로 생성되고 PR `plan` 코멘트와 `main` 머지 시 `shared` 반영 워크플로가 동작한다. |
 
 ---
 
@@ -82,21 +83,21 @@ flowchart TD
 | --- | --- | --- | --- |
 | `INFRA-006` | 대기 | **환경 모듈 — NAT · ALB(`api`·`monitor` 호스트 라우팅) · Alias** · `modules/env_stack/variables.tf`, `nat.tf`, `alb.tf`, `outputs.tf` | AZ A 퍼블릭 NAT Gateway + EIP 및 앱 라우팅 테이블 기본 경로, 2 AZ 퍼블릭 ALB(`sg-alb`), 단일 HTTPS 443 리스너의 호스트 기반 라우팅을 구성한다 — ① `api.<도메인>`: `/metrics`는 `403` 차단하고 나머지만 `tg-app`(HTTP 8000, 헬스체크 `/health`)으로 전달, ② `monitor.<도메인>`(`enable_monitor_ingress = true` 기본값): `tg-grafana`(HTTP 3000, 헬스체크 `/api/health`)로 전달, ③ 미지정 호스트는 `404` 반환(추후 워커 mTLS 8443은 `enable_worker_mtls = false` 토글로 준비). Route 53 `api`·`monitor` Alias와 EIP·NAT 경로가 모듈 삭제 시 함께 제거된다. |
 | `INFRA-007` | 검증 대기 | **환경 모듈 — 격리 RDS 코드 작성(`enable_rds = false` 기본)** · `modules/env_stack/rds.tf`, `variables.tf`, `outputs.tf`, `versions.tf`, `tests/rds.tftest.hcl` | `count = var.enable_rds ? 1 : 0`(기본값 `false`) 조건으로 `db.t4g.micro` Single-AZ PostgreSQL 16(암호화 gp3 20GB, `sg-db`, `publicly_accessible = false`, `rds.force_ssl = 1`, `manage_master_user_password = true`, `dev`/`demo` 삭제 보호·백업 분기)을 구현한다. `enable_rds = false`와 `true` 양쪽 모두 `terraform validate` 및 `plan` 검증을 통과해 추후 변수 1줄로 즉시 DB를 켤 수 있다. |
-| `INFRA-008` | 대기 | **환경 모듈 — 앱 ASG, 모니터링 EC2와 경보** · `modules/env_stack/compute.tf`, `monitoring.tf`, `templates/user_data_app.sh.tftpl`, `templates/user_data_monitoring.sh.tftpl`, `alarms.tf` | **공통**: AL2023 x86_64 `t3.micro`에 1 GiB 스왑 파일, 암호화 gp3 8GB 루트 볼륨(종료 시 삭제), `Docker`와 `Docker Compose`(AL2023 저장소에 없어 버전을 고정해 직접 설치), Docker 로그 용량 제한, `cpu_credits = "standard"`, 공인 IP 없음, IMDSv2(`hop_limit = 2`)를 적용한다. **앱**: Launch Template과 ASG(`1·1·3`)를 만들고 **`tg-app`만 연결**한다. ASG가 만드는 서버에도 `Project=korus`·`Role=app` 태그를 붙인다. 부팅 시 Parameter Store(`image_digest`)와 S3 번들로 FastAPI를 기동해 정상 등록한다. **모니터링**: ASG 밖의 EC2 1대(`sg-monitor`, AZ A, `Role=monitoring` 태그)를 `tg-grafana`에 등록하고 Prometheus와 Grafana를 기동한다. 전용 IAM 역할에 `ec2:DescribeInstances`와 `grafana_admin_password` 읽기를 허용하고, 앱 역할은 이 암호를 읽을 수 없게 한다. **경보**: `tg-app`·`tg-grafana` 비정상 대상을 포함한 CloudWatch 경보(`enable_rds` 조건부 포함)를 SNS에 연결한다. |
+| `INFRA-008` | 대기 | **환경 모듈 — 앱 ASG(`FastAPI + Alloy`), 모니터링 EC2(`t3.small` · `Prometheus + Grafana + Loki`)와 경보** · `modules/env_stack/compute.tf`, `monitoring.tf`, `templates/user_data_app.sh.tftpl`, `templates/user_data_monitoring.sh.tftpl`, `alarms.tf` | **공통**: AL2023 x86_64에 1 GiB 스왑 파일, 암호화 gp3 루트 볼륨(앱 8GB · 모니터링 16GB, 종료 시 삭제), `Docker`와 `Docker Compose`(버전·체크섬 고정 설치), Docker 로그 용량 제한, `cpu_credits = "standard"`, 공인 IP 없음, IMDSv2(`hop_limit = 2`)를 적용한다. **앱(`t3.micro`)**: Launch Template과 ASG(`1·1·3`)를 만들고 **`tg-app`만 연결**한다. `Project=korus`·`Role=app` 태그를 전파하고 부팅 시 `FastAPI`와 Docker stdout JSON 로그를 모니터링 서버 `:3100`으로 밀어 넣는 `Alloy`를 함께 기동한다. **모니터링(`t3.small`, 2 GiB RAM)**: ASG 밖의 EC2 1대(`sg-monitor`, AZ A, `Role=monitoring` 태그)를 `tg-grafana`에 등록하고 `Prometheus`·`Grafana`·`Loki`(7일 보관)를 기동한다(`sg-app → sg-monitor` TCP 3100 허용). 전용 IAM 역할에 `ec2:DescribeInstances`와 `grafana_admin_password`·`discord_webhook_url` 읽기를 허용하고 앱 역할에는 이를 차단한다. **경보**: `tg-app`·`tg-grafana` 비정상 대상을 포함한 CloudWatch 경보(`enable_rds` 조건부 포함)를 SNS에 연결한다. |
 | `INFRA-009` | 대기 | **`dev/`·`demo/` 상태 분리와 일일 생성·삭제 워크플로** · `dev/*`, `demo/*`, `.github/workflows/dev-env.yml`, `.github/workflows/demo-deploy.yml`, `scripts/check-leftovers.sh` | `dev/`와 `demo/`가 별도 S3 state 키와 GitHub Environment로 분리되고 동시 가동 방지 점검과 `concurrency` 직렬화가 적용된다. `enable_rds = false` 기본값으로 `dev/` 일일 생성·삭제가 빠르게 완료되며, `plan -destroy`에 `shared/`·`bootstrap/`·`demo/` 자원이 0건이고 삭제 후 `check-leftovers.sh`에서 시간당 과금 잔여 자원이 0개로 확인된다. |
 
 ---
 
-## Phase 3. 더미 앱 · Prometheus + Grafana · 3종 도메인 배포 완성 (최종 마일스톤)
+## Phase 3. 더미 앱 · 풀스택 관측(`Prometheus + Grafana + Loki + Alloy`) · 3종 도메인 배포 완성 (최종 마일스톤)
 
-세 저장소가 분리된 상태에서 **`korus-backend`의 더미 FastAPI + Prometheus + Grafana**와 **`korus-frontend`의 더미 화면**을 `app.` · `api.` · `monitor.` 3종 커스텀 도메인으로 자동 배포한다.
+세 저장소가 분리된 상태에서 **`korus-backend`의 FastAPI + Alloy(앱 서버) 및 Prometheus + Grafana + Loki(모니터링 서버)** 와 **`korus-frontend`의 더미 화면**을 `app.` · `api.` · `monitor.` 3종 커스텀 도메인으로 자동 배포한다.
 
 | 코드 | 상태 | 담당 작업과 주요 산출물 | 완료 기준 |
 | --- | --- | --- | --- |
-| `INFRA-010` | 대기 | **SSM 앱·모니터링 서버별 배포·헬스 검증·롤백 스크립트** · `korus-infra/scripts/ssm-deploy.sh` | 배포 대상(`app` 또는 `monitoring`)을 인자로 받아 EC2 `Role` 태그로 서버를 고른다. 대상 서버는 `korus-backend` 배포 워크플로가 올린 이미지 다이제스트와 자기 `compose.yaml` 번들을 내려받아 `docker compose pull && docker compose up -d --remove-orphans`로 반영한다. 모니터링은 `compose.server.yaml`을 함께 지정하고 `--force-recreate`를 붙인다. 앱은 FastAPI(`/health`), 모니터링은 Prometheus(`/-/healthy`)와 Grafana(`/api/health`)를 서버 안에서 확인하고, 실패한 대상만 직전 다이제스트·번들로 자동 롤백한다. 모니터링 배포가 실패해도 앱은 그대로 유지된다. |
-| `INFRA-011` | 진행 중 | **백엔드 연동 — 더미 FastAPI + Prometheus + Grafana 자동 배포** · `korus-backend`(더미 FastAPI `/health`·`/ready`·`/metrics`, 앱용 `compose.yaml`, `monitoring/`의 전용 `compose.yaml`과 프로비저닝 설정, `.github/workflows/deploy.yml`) 연동 검증 | `korus-backend` `main` 반영 시 ECR 푸시와 SSM 배포가 자동 실행된다. ① `https://api.<도메인>/health` 200 응답(`enable_rds=false`일 때 `/ready`는 DB 비활성 상태 정상 반환), ② `https://api.<도메인>/metrics` 외부 직접 접근 `403` 차단, ③ `Prometheus`(내부 9090, 보존 기간 3일·메모리 상한 적용)가 EC2 태그로 앱 서버를 모두 찾아 FastAPI `/metrics`를 스크레이프, ④ **`https://monitor.<도메인>` 접속 시 회원가입·익명 접근이 막힌 Grafana 로그인 화면이 뜨고 관리자 로그인 후 코드로 프로비저닝된 FastAPI 메트릭 대시보드가 조회**된다. |
-| `INFRA-012` | 대기 | **프론트 연동 — Vercel 자동 배포와 3종 도메인 E2E** · `shared/vercel.tf`(또는 Vercel 도메인·환경변수 구성) 및 `korus-frontend/.github/workflows/deploy.yml` 연동 검증 | `korus-frontend` `main` 반영 시 Actions CLI(`vercel pull` → `build --prod` → `deploy --prebuilt --prod`)로 배포되고 `app.<도메인>` 커스텀 도메인이 연결된다. 브라우저에서 `https://app.<도메인>` 접속 시 TLS·CORS 오류 없이 `https://api.<도메인>/health` 응답을 화면에 표시하고, 해당 호출 트래픽이 `https://monitor.<도메인>` Grafana 대시보드에 실시간 반영된다. |
-| `INFRA-013` | 대기 | **통합 리허설(3종 도메인·대시보드·복구·일일 삭제 0원) 및 운영 런북** · `docs/rehearsal-runbook.md` | ① `app.` · `api.` · `monitor.` 3종 도메인 HTTPS 연동 및 실시간 메트릭 그래프 확인, ② 비인가 접근(`/metrics` 외부 호출, Grafana 무인증 접근, Prometheus 9090 외부 접근, SSH) 차단 확인, ③ 앱·모니터링 서버 각각의 메모리·스왑 여유 실측, 앱 EC2 강제 종료 시 ASG 자동 복구 확인, Grafana 중지 시 앱 서버가 교체되지 않고 앱 3대의 수치가 한 대시보드에 모이는지 확인, ④ `dev` `destroy` 후 잔여 과금 리소스 0개와 생성·삭제 소요 시간을 실측해 런북에 기록한다. |
+| `INFRA-010` | 대기 | **SSM 앱·모니터링 서버별 배포·헬스 검증·롤백 스크립트** · `korus-infra/scripts/ssm-deploy.sh` | 배포 대상(`app` 또는 `monitoring`)을 인자로 받아 EC2 `Role` 태그로 서버를 고른다. 대상 서버는 `korus-backend` 배포 워크플로가 올린 이미지 다이제스트와 자기 `compose.yaml` 번들을 내려받아 `docker compose pull && docker compose up -d --remove-orphans`로 반영한다. 모니터링은 `compose.server.yaml`과 서버용 `compose.logs` 구성을 함께 지정하고 `--force-recreate`를 붙인다. 앱은 FastAPI(`/health`)와 `Alloy` 기동 상태를, 모니터링은 Prometheus(`/-/healthy`)·Grafana(`/api/health`)·Loki(`/ready`)를 서버 안에서 확인하고, 실패한 대상만 직전 다이제스트·번들로 자동 롤백한다. 모니터링 배포가 실패해도 앱은 그대로 유지된다. |
+| `INFRA-011` | 진행 중 | **백엔드 연동 — FastAPI + Prometheus/Grafana/Loki/Alloy 자동 배포** · `korus-backend`(FastAPI `/health`·`/health/db`·`/metrics`, 앱+Alloy용 서버 `compose`, `monitoring/`의 서버용 `Prometheus·Grafana·Loki` 구성, `.github/workflows/deploy.yml`) 연동 검증 | `korus-backend` `main` 반영 시 ECR 푸시와 SSM 배포가 자동 실행된다. ① `https://api.<도메인>/health` 200 응답(`enable_rds=false`일 때 DB 비활성 상태 정상 구분), ② `https://api.<도메인>/metrics` 외부 직접 접근 `403` 차단, ③ `Prometheus`(내부 9090, 3일 보관)가 EC2 태그로 앱 서버를 모두 찾아 `/metrics`를 스크레이프하고 각 앱 서버의 `Alloy`가 Docker JSON 로그를 모니터링 서버 `Loki`(내부 3100, 7일 보관)로 전송, ④ **`https://monitor.<도메인>` 접속 시 관리자 로그인 후 FastAPI 메트릭 대시보드와 `korus-logs`(`request_id` JSON 로그 추적) 대시보드가 모두 실시간 조회**되며 Discord 장애·배포 알림이 동작한다. |
+| `INFRA-012` | 대기 | **프론트 연동 — Vercel 자동 배포와 3종 도메인 E2E** · `shared/vercel.tf`(또는 Vercel 도메인·환경변수 구성) 및 `korus-frontend/.github/workflows/deploy.yml` 연동 검증 | `korus-frontend` `main` 반영 시 Actions CLI(`vercel pull` → `build --prod` → `deploy --prebuilt --prod`)로 배포되고 `app.<도메인>` 커스텀 도메인이 연결된다. 브라우저에서 `https://app.<도메인>` 접속 시 TLS·CORS 오류 없이 `https://api.<도메인>/health` 응답을 화면에 표시하고, 해당 호출의 메트릭과 `request_id` 로그가 `https://monitor.<도메인>`에 실시간 반영된다. |
+| `INFRA-013` | 대기 | **통합 리허설(3종 도메인·메트릭/로그 대시보드·복구·일일 삭제 0원) 및 운영 런북** · `docs/rehearsal-runbook.md` | ① `app.` · `api.` · `monitor.` 3종 도메인 HTTPS 연동 및 실시간 메트릭·`request_id` 로그 조회 확인, ② 비인가 접근(`/metrics` 외부 호출, Grafana 무인증 접근, Prometheus 9090 · Loki 3100 외부 접근, SSH) 차단 확인, ③ 앱(`t3.micro`)·모니터링(`t3.small`) 각각의 메모리·스왑 여유 실측, 앱 EC2 강제 종료 시 ASG 자동 복구 및 종료된 앱 인스턴스의 로그가 모니터링 서버 `Loki`에 보존되는지 확인, ④ `dev` `destroy` 후 잔여 과금 리소스 0개와 생성·삭제 소요 시간을 실측해 런북에 기록한다. |
 
 ---
 
@@ -104,8 +105,8 @@ flowchart TD
 
 | 저장소 | 본 프로젝트에서 담는 범위 |
 | --- | --- |
-| **`korus-infra` (주 작업 대상)** | Terraform 전체(`bootstrap/`, `shared/`, `modules/env_stack/`, `dev/`, `demo/`), 3종 도메인·와일드카드 ACM, OIDC 역할 5종, SSM 앱·모니터링 서버별 배포·롤백 스크립트, 인프라 CI/CD 및 일일 개폐 워크플로, 리허설·운영 런북 |
-| **`korus-backend` (연동 검증용 최소 구성)** | 더미 FastAPI(`/health`, `/ready`, 내부 `/metrics`) + **`Prometheus` & `Grafana` 컨테이너 정의(앱과 분리한 `monitoring/compose.yaml` 및 데이터소스·대시보드 자동 프로비저닝 파일)** + ECR/S3/SSM 자동 배포 워크플로 (`deploy.yml`) |
+| **`korus-infra` (주 작업 대상)** | Terraform 전체(`bootstrap/`, `shared/`, `modules/env_stack/`, `dev/`, `demo/`), 3종 도메인·와일드카드 ACM, OIDC 역할 5종, `TFLint`·`Trivy IaC` 보안 스캔 CI, SSM 앱·모니터링 서버별 배포·롤백 스크립트, 일일 개폐 워크플로, 리허설·운영 런북 |
+| **`korus-backend` (연동 검증용 최소 구성)** | FastAPI(`/health`, `/health/db`, 내부 `/metrics`, `LOG_FORMAT=json`) + **앱 서버용 `Alloy` 및 모니터링 서버용 `Prometheus` · `Grafana` · `Loki` 컨테이너 정의(`monitoring/` 프로비저닝·알림 설정)** + ECR/S3/SSM 자동 배포 워크플로 (`deploy.yml`) |
 | **`korus-frontend` (연동 검증용 최소 구성)** | 초기 세팅 위에 `VITE_API_BASE_URL`(`https://api.<도메인>`) 헬스체크 표시 더미 화면 + Vercel CLI 자동 배포 워크플로 (`deploy.yml`) |
 
 ---
