@@ -72,7 +72,7 @@ flowchart TD
 | 코드 | 상태 | 담당 작업과 주요 산출물 | 완료 기준 |
 | --- | --- | --- | --- |
 | `INFRA-003` | 검증 대기 | **VPC 3계층 서브넷·S3 엔드포인트·SG 체이닝** · `shared/backend.tf`, `versions.tf`, `variables.tf`, `network.tf`, `security_groups.tf`, `outputs.tf`, `tests/network.tftest.hcl`, `README.md` | VPC(`10.42.0.0/16`)와 AZ A·C의 퍼블릭·앱·DB 서브넷 6개, IGW, 라우팅 테이블, S3 Gateway Endpoint(배포 번들·문서 버킷 + ECR S3 레이어 읽기 정책)가 생성된다. `sg-alb`(443 인바운드 → `sg-app` 8000 및 `sg-monitor` 3000 아웃바운드), `sg-app`(`sg-alb`·`sg-monitor` 8000 인바운드 → `sg-db` 5432, `sg-monitor` 3100 Alloy 로그 전송 및 외부 443 아웃바운드), `sg-monitor`(`sg-alb` 3000 및 `sg-app` 3100 Loki 인바운드 → `sg-app` 8000 및 외부 443 아웃바운드), `sg-db`(`sg-app` 5432 인바운드 전용)가 직전 SG만 참조하며, Prometheus(9090)·외부 Loki(3100)·SSH(22)·기본 전체 송신 규칙과 DB 인터넷 경로가 없다. *(기존 PR #21 코드에 `sg-app → sg-monitor` TCP 3100 규칙을 `INFRA-008` 착수 시 함께 보강)* |
-| `INFRA-004` | 대기 | **커스텀 도메인·와일드카드 ACM·저장소·관측 기반** · `shared/dns_acm.tf`, `storage_registry.tf`, `observability.tf` | Route 53 호스팅 영역과 `<도메인>` + `*.<도메인>` 와일드카드 ACM 인증서가 DNS 검증으로 `ISSUED` 상태가 된다(`app`, `api`, `monitor` 공용). 비공개 S3 버킷(배포 설정 번들 및 추후 문서·CA 보관용), ECR(`korus-backend` + 이미지 수명주기 정책), Parameter Store 경로 틀(`/korus/dev/*`, `/korus/demo/*` — 이미지 다이제스트 placeholder 포함, `grafana_admin_password`·`discord_webhook_url` `SecureString`은 CLI로 별도 주입), CloudWatch 로그 그룹(14일 보관), SNS 경보 토픽이 생성된다. |
+| `INFRA-004` | 검증 대기 | **커스텀 도메인·와일드카드 ACM·저장소·관측 기반** · `shared/dns_acm.tf`, `storage_registry.tf`, `observability.tf` | Route 53 호스팅 영역과 `<도메인>` + `*.<도메인>` 와일드카드 ACM 인증서가 DNS 검증으로 `ISSUED` 상태가 된다(`app`, `api`, `monitor` 공용). 비공개 S3 버킷(배포 설정 번들 및 추후 문서·CA 보관용), ECR(`korus-backend` + 이미지 수명주기 정책), Parameter Store 경로 틀(`/korus/dev/*`, `/korus/demo/*` — 이미지 다이제스트 placeholder 포함, `grafana_admin_password`·`discord_webhook_url` `SecureString`은 CLI로 별도 주입), CloudWatch 로그 그룹(14일 보관), SNS 경보 토픽이 생성된다. |
 | `INFRA-005` | 진행 중 | **GitHub OIDC 역할 분리 · `TFLint`/`Trivy IaC` 보안 스캔 · `korus-infra` CI/CD** · `.tflint.hcl`, `shared/iam_ci.tf`, `.github/workflows/terraform-ci.yml`, `.github/workflows/shared-apply.yml` | PR마다 `fmt · validate · test`와 함께 **`TFLint` 및 `Trivy IaC` 정적 보안 스캔**(퍼블릭 S3, 과도한 SG 포트, 미암호화 볼륨, IMDSv1 차단)이 자동 실행된다. `var.github_org` 변수 기반 OIDC 역할 5종(`infra-plan`, `infra-shared-apply`, `infra-dev-lifecycle`, `infra-demo-apply`, `backend-deploy`)이 최소 권한으로 생성되고 PR `plan` 코멘트와 `main` 머지 시 `shared` 반영 워크플로가 동작한다. |
 
 ---
@@ -94,7 +94,7 @@ flowchart TD
 
 | 코드 | 상태 | 담당 작업과 주요 산출물 | 완료 기준 |
 | --- | --- | --- | --- |
-| `INFRA-010` | 대기 | **SSM 앱·모니터링 서버별 배포·헬스 검증·롤백 스크립트** · `korus-infra/scripts/ssm-deploy.sh` | 배포 대상(`app` 또는 `monitoring`)을 인자로 받아 EC2 `Role` 태그로 서버를 고른다. 대상 서버는 `korus-backend` 배포 워크플로가 올린 이미지 다이제스트와 자기 `compose.yaml` 번들을 내려받아 `docker compose pull && docker compose up -d --remove-orphans`로 반영한다. 모니터링은 `compose.server.yaml`과 서버용 `compose.logs` 구성을 함께 지정하고 `--force-recreate`를 붙인다. 앱은 FastAPI(`/health`)와 `Alloy` 기동 상태를, 모니터링은 Prometheus(`/-/healthy`)·Grafana(`/api/health`)·Loki(`/ready`)를 서버 안에서 확인하고, 실패한 대상만 직전 다이제스트·번들로 자동 롤백한다. 모니터링 배포가 실패해도 앱은 그대로 유지된다. |
+| `INFRA-010` | 검증 대기 | **SSM 앱·모니터링 서버별 배포·헬스 검증·롤백 스크립트** · `scripts/ssm-deploy.sh`(Actions에서 실행), `scripts/server-deploy.sh`(서버에서 실행), `scripts/tests/`, `.github/workflows/deploy-scripts-ci.yml` | 배포 대상(`app` 또는 `monitoring`)을 인자로 받아 EC2 `Role` 태그로 서버를 고르고 한 대씩 배포한다. 대상 서버는 `korus-backend` 배포 워크플로가 올린 이미지 다이제스트와 번들을 내려받아 `docker compose pull && docker compose up -d --remove-orphans`로 반영한다. 함께 쓸 compose 파일은 번들의 `.env`에 `COMPOSE_FILE`로 적고, 모니터링에는 `--force-recreate`를 붙인다. 앱은 FastAPI(`/health`)와 `Alloy` 기동 상태를, 모니터링은 Prometheus(`/-/healthy`)·Grafana(`/api/health`)·Loki(`/ready`)를 서버 안에서 확인하고, 실패한 대상만 직전 다이제스트·번들로 자동 롤백한다. 모니터링 배포가 실패해도 앱은 그대로 유지된다. |
 | `INFRA-011` | 진행 중 | **백엔드 연동 — FastAPI + Prometheus/Grafana/Loki/Alloy 자동 배포** · `korus-backend`(FastAPI `/health`·`/health/db`·`/metrics`, 앱+Alloy용 서버 `compose`, `monitoring/`의 서버용 `Prometheus·Grafana·Loki` 구성, `.github/workflows/deploy.yml`) 연동 검증 | `korus-backend` `main` 반영 시 ECR 푸시와 SSM 배포가 자동 실행된다. ① `https://api.<도메인>/health` 200 응답(`enable_rds=false`일 때 DB 비활성 상태 정상 구분), ② `https://api.<도메인>/metrics` 외부 직접 접근 `403` 차단, ③ `Prometheus`(내부 9090, 3일 보관)가 EC2 태그로 앱 서버를 모두 찾아 `/metrics`를 스크레이프하고 각 앱 서버의 `Alloy`가 Docker JSON 로그를 모니터링 서버 `Loki`(내부 3100, 7일 보관)로 전송, ④ **`https://monitor.<도메인>` 접속 시 관리자 로그인 후 FastAPI 메트릭 대시보드와 `korus-logs`(`request_id` JSON 로그 추적) 대시보드가 모두 실시간 조회**되며 Discord 장애·배포 알림이 동작한다. |
 | `INFRA-012` | 대기 | **프론트 연동 — Vercel 자동 배포와 3종 도메인 E2E** · `shared/vercel.tf`(또는 Vercel 도메인·환경변수 구성) 및 `korus-frontend/.github/workflows/deploy.yml` 연동 검증 | `korus-frontend` `main` 반영 시 Actions CLI(`vercel pull` → `build --prod` → `deploy --prebuilt --prod`)로 배포되고 `app.<도메인>` 커스텀 도메인이 연결된다. 브라우저에서 `https://app.<도메인>` 접속 시 TLS·CORS 오류 없이 `https://api.<도메인>/health` 응답을 화면에 표시하고, 해당 호출의 메트릭과 `request_id` 로그가 `https://monitor.<도메인>`에 실시간 반영된다. |
 | `INFRA-013` | 대기 | **통합 리허설(3종 도메인·메트릭/로그 대시보드·복구·일일 삭제 0원) 및 운영 런북** · `docs/rehearsal-runbook.md` | ① `app.` · `api.` · `monitor.` 3종 도메인 HTTPS 연동 및 실시간 메트릭·`request_id` 로그 조회 확인, ② 비인가 접근(`/metrics` 외부 호출, Grafana 무인증 접근, Prometheus 9090 · Loki 3100 외부 접근, SSH) 차단 확인, ③ 앱(`t3.micro`)·모니터링(`t3.small`) 각각의 메모리·스왑 여유 실측, 앱 EC2 강제 종료 시 ASG 자동 복구 및 종료된 앱 인스턴스의 로그가 모니터링 서버 `Loki`에 보존되는지 확인, ④ `dev` `destroy` 후 잔여 과금 리소스 0개와 생성·삭제 소요 시간을 실측해 런북에 기록한다. |
@@ -150,6 +150,22 @@ VPC(`10.42.0.0/16`), 가용 영역 2개의 퍼블릭·앱·DB 서브넷 6개, IG
   - S3 엔드포인트 정책에는 ECR 레이어 버킷과 함께 Amazon Linux 2023 패키지 버킷을 허용했다. 빠지면 앱 서버가 부팅할 때 Docker를 설치하지 못한다.
   - `INFRA-004`의 버킷은 `deploy_bucket_name`, `docs_bucket_name` 출력값과 같은 이름으로 만든다.
   - `INFRA-006`은 NAT 기본 경로를 `app_route_table_ids`에 별도 `aws_route`로 추가한다.
+
+### INFRA-004 도메인·인증서·저장소·관측 기반 (`shared/`)
+
+Route 53 호스팅 영역과 와일드카드 인증서, S3 버킷 2개, ECR, 환경별 이미지 다이제스트 파라미터, 로그 그룹 4개, 경보 이메일 토픽을 코드로 작성했다. ([shared/](../shared/) · [적용 방법](../shared/README.md) · 이슈 #43)
+
+- 검증 결과 (`Terraform v1.17.3`, `hashicorp/aws v6.75.0`, AWS 접속 없음):
+  - `terraform fmt -check -recursive`, `terraform validate`, `./scripts/iac-scan.sh`: 통과
+  - `terraform test`: 8개 통과 (모의 자격 증명으로 만든 plan에서 `62 to add, 0 to change, 0 to destroy`, 이 중 26개가 이번에 추가됨)
+  - 퍼블릭 정책 허용, 버전 관리 해제, HTTP 허용, 버킷 이름 변경, 태그 덮어쓰기 허용, 와일드카드 누락 등 위반 10종을 하나씩 넣은 복사본은 `terraform test`가 의도대로 실패했다. 퍼블릭 ACL 허용, 태그 덮어쓰기 허용, 이미지 스캔 해제는 Trivy도 잡았다. 리전을 서울로 바꾼 복사본은 통과했다.
+- **실제 `plan`과 `apply`는 실행하지 않았다.** `INFRA-002` 배포와 도메인 확정이 먼저 필요하다. 인증서 `ISSUED`와 이메일 수신은 그때 확인한다.
+- 다음 작업자가 알아야 할 점:
+  - `shared/`를 적용할 때 `TF_VAR_domain_name`과 `TF_VAR_alert_email`이 필요하다. `INFRA-005`의 `plan`·`shared-apply` 워크플로에도 넣는다. 버킷 이름에 계정 ID가 들어가므로 공개 PR에 `plan`을 댓글로 남길 때는 가린다.
+  - `INFRA-006`은 `acm_certificate_arn`, `route53_zone_id`, `domain_name` 출력값을 쓴다. `acm_certificate_arn`은 발급이 끝난 뒤에만 나온다.
+  - `INFRA-008`은 `log_group_names`와 `alerts_topic_arn`을 쓴다. 첫 배포 전의 `backend_image_digest` 값은 `not-deployed`이므로, 부팅 스크립트는 `sha256:`으로 시작하지 않으면 이미지를 받지 않게 한다.
+  - `INFRA-011`의 백엔드 배포는 같은 태그를 다시 올릴 수 없다. 워크플로를 재실행할 때는 이미 올린 이미지가 있는지 먼저 확인한다.
+  - `grafana_admin_password`와 `discord_webhook_url`은 코드에 없다. [입력 방법](../shared/README.md#4-비밀값-입력)대로 CLI로 넣는다.
 
 ### INFRA-005 Terraform 자동 검사 (1단계)
 
@@ -228,6 +244,44 @@ AWS 로그인이 필요 없는 검사를 [terraform-ci.yml](../.github/workflows
   - `shared/` 출력값 `db_subnet_ids`, `security_group_ids["db"]`를 모듈에 넘긴다. 가용 영역은 `aws_region`과 `primary_az_suffix`를 이어 만든다.
   - RDS는 마스터 암호를 7일마다 자동으로 바꾼다. 앱은 마스터 계정이 아니라 별도 DB 사용자로 연결한다. `INFRA-008`의 앱 역할에는 `db_master_secret_arn` 읽기 권한을 주지 않는다.
   - `demo`를 삭제하려면 `deletion_protection`을 먼저 끄고 적용해야 한다. 최종 스냅샷은 삭제 후에도 남아 저장 요금이 나가므로 보관 기한을 정한다.
+
+### INFRA-010 SSM 배포·롤백 스크립트 (`scripts/`)
+
+`korus-backend`의 배포 워크플로가 실행할 [ssm-deploy.sh](../scripts/ssm-deploy.sh)와 서버 안에서 도는 [server-deploy.sh](../scripts/server-deploy.sh)를 추가했다. (이슈 #45)
+
+```bash
+export AWS_REGION=ap-southeast-2 DEPLOY_BUCKET=<배포 버킷>
+./scripts/ssm-deploy.sh app dev <버전> sha256:<이미지 다이제스트>
+./scripts/ssm-deploy.sh monitoring dev <버전>
+```
+
+| 상황 | 결과 |
+| --- | --- |
+| 정상 | 서버를 한 대씩 배포하고, 모두 성공하면 버전을 기록한다. 새 서버는 기록된 버전으로 시작한다. |
+| 새 이미지가 응답하지 않음 | 앱은 교체하기 전에 따로 띄워 보므로 기존 버전이 계속 응답한다. |
+| 교체한 뒤 비정상 | 그 서버와 먼저 성공한 서버를 모두 직전 버전으로 되돌린다. 버전은 기록하지 않는다. |
+| 켜진 서버가 없음 | 버전만 기록하고 경고를 남긴다. 다음에 만드는 서버가 이 버전으로 시작한다. |
+
+- 검증 결과 (AWS 접속 없음):
+  - `./scripts/tests/deploy-test.sh`와 ShellCheck를 통과했다. 스크립트를 일부러 망가뜨린 복사본 10개에서는 모두 테스트가 실패했다.
+  - AL2023 컨테이너의 Docker 25.0.18과 Compose v5.8.1에서 `korus-backend`의 `feat/56-server-logs` 이미지와 번들로 배포했다. SSM, S3, Parameter Store는 모의 명령으로 대신했다.
+  - 앱을 교체할 때 API가 끊긴 시간은 약 1초였다. 시작하지 못하는 이미지를 배포할 때(요청 468건)와 Alloy가 반복 재시작해 롤백할 때(444건)는 실패한 요청이 없었다.
+  - 배포 폴더와 SSM 실행 기록에 비밀값이 남지 않았다. 앱 로그가 Alloy를 거쳐 Loki에 도착했고 Grafana에서 조회됐다.
+- **실제 AWS에는 배포하지 않았다.** `INFRA-009` 이후 `dev/`에서 SSM 권한과 실제 서버의 배포 시간을 확인한다.
+- 번들 규칙 (`INFRA-011`):
+  - 위치는 `s3://<배포 버킷>/<dev|demo>/<app|monitoring>/<버전>.tar.gz`다. 스크립트를 실행하기 전에 올린다.
+  - 압축을 풀면 바로 compose 프로젝트 폴더다. 쓸 파일은 최상위 `.env`에 `COMPOSE_FILE`로 적고, 비밀값은 넣지 않는다.
+  - 서비스 이름은 앱이 `app`과 `alloy`, 모니터링이 `prometheus`, `grafana`, `loki`여야 한다.
+  - Parameter Store의 `/korus/<환경>/app/` 아래 값은 이름을 대문자로 바꿔 넘긴다. 예를 들어 `clova_ocr_secret_key`는 `CLOVA_OCR_SECRET_KEY`가 된다.
+- `INFRA-008`에서 할 일:
+  - 서버에 `Project=korus`, `Environment=<dev|demo>`, `Role=<app|monitoring>` 태그를 붙인다. 태그가 없으면 켜진 서버가 없는 것으로 보고 버전만 기록한다.
+  - 부팅 스크립트가 `/etc/korus/server.env`에 `KORUS_ENV`, `KORUS_ROLE`, `AWS_REGION`, `DOMAIN_NAME`, `DEPLOY_BUCKET`, `EC2_INSTANCE_ID`를 적는다. 앱 서버에는 `BACKEND_REPOSITORY_URL`과 `LOKI_URL`(`http://<모니터링 서버 사설 IP>:3100`)도 적는다. `LOKI_URL`이 틀려도 배포는 성공하므로 Loki에 로그가 오는지 따로 확인한다.
+  - Docker를 설치한 뒤 `server-deploy.sh deploy`를 실행한다. 사용자 데이터는 16KB까지라 파일을 `base64gzip`으로 넣는다(압축 후 약 6KB).
+  - 앱 역할에는 `/korus/<환경>/app/*`와 `backend_image_digest`, ECR, 배포 버킷의 `<환경>/app/*` 읽기를 준다. 모니터링 역할에는 `grafana_admin_password`, `discord_webhook_url`, 배포 버킷의 `<환경>/monitoring/*` 읽기를 준다.
+  - Docker는 컨테이너의 환경 변수를 서버 디스크에 보관하므로 루트 볼륨을 반드시 암호화한다.
+  - 환경을 처음 만들기 전에 배포를 한 번 실행해 버전을 기록한다. 기록이 없으면 앱이 뜨지 않아 ASG가 서버를 계속 교체한다.
+- `INFRA-005`의 `backend-deploy` 역할에 필요한 권한: `ec2:DescribeInstances`, `ssm:DescribeInstanceInformation`, `ssm:SendCommand`(`AWS-RunShellScript`와 `Project=korus` 태그 서버), `ssm:GetCommandInvocation`, `ssm:PutParameter`(`backend_image_digest`), 배포 버킷 읽기·쓰기, ECR 푸시.
+- Actions 로그는 공개된다. 스크립트에 컨테이너 로그나 환경 변수를 출력하는 코드를 넣지 않는다. 배포가 실패하면 Session Manager로 접속해 `docker logs`를 본다.
 
 ### INFRA-011 백엔드 모니터링 구성 (1단계)
 

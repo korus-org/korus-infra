@@ -1,0 +1,33 @@
+# 배포 스크립트를 AWS 로그인 없이 검사합니다.
+name: Deploy scripts CI
+
+on:
+  pull_request:
+    branches: [main]
+    paths: ["scripts/**", ".github/workflows/deploy-scripts-ci.yml"]
+  push:
+    branches: [main]
+    paths: ["scripts/**", ".github/workflows/deploy-scripts-ci.yml"]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: deploy-scripts-ci-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    name: deploy-scripts-check
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: ShellCheck
+        run: shellcheck scripts/ssm-deploy.sh scripts/server-deploy.sh scripts/tests/deploy-test.sh scripts/tests/stubs/*
+
+      - name: 배포와 롤백 테스트
+        run: ./scripts/tests/deploy-test.sh

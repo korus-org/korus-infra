@@ -9,7 +9,7 @@ locals {
     }
   }
 
-  # INFRA-004에서 만들 버킷 이름. S3 엔드포인트 정책과 이름이 같아야 합니다.
+  # storage_registry.tf의 버킷과 아래 S3 엔드포인트 정책이 함께 쓰는 이름입니다.
   bucket_suffix      = "${data.aws_caller_identity.current.account_id}-${var.aws_region}"
   deploy_bucket_name = "${var.project}-deploy-${local.bucket_suffix}"
   docs_bucket_name   = "${var.project}-docs-${local.bucket_suffix}"

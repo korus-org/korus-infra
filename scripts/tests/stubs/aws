@@ -1,0 +1,75 @@
+#!/usr/bin/env bash
+# 테스트용 가짜 aws입니다. 호출을 $T/calls에 남기고 $T의 파일 내용대로 응답합니다.
+#   servers       켜진 서버 ID        fail/<ID>   그 서버의 배포가 돌려줄 종료 코드
+#   params/<이름>  파라미터 값          bundles/    S3에 올린 번들
+set -euo pipefail
+
+option() { # <이름> <인자...>
+  local name="$1"
+  shift
+  while (($#)); do
+    if [[ "$1" == "${name}" ]]; then
+      echo "$2"
+      return
+    fi
+    shift
+  done
+}
+
+case "$1 $2" in
+  "ec2 describe-instances")
+    [[ ! -e "${T}/fail/describe" ]] || exit 1
+    cat "${T}/servers"
+    ;;
+  "ssm describe-instance-information") echo Online ;;
+  "ssm send-command")
+    id="$(option --instance-ids "$@")"
+    [[ "$(option --comment "$@" | wc -m)" -le 101 ]]
+    parameters="$(option --parameters "$@")"
+    action="$(jq -r '.commands[3]' <<<"${parameters}" | cut -d' ' -f3-)"
+    # 서버로 보낸 스크립트가 원본과 같은지 확인합니다.
+    jq -r '.commands[2]' <<<"${parameters}" | cut -d' ' -f2 | base64 -d | cmp - "${SCRIPTS}/server-deploy.sh"
+    echo "${id} ${action}" >>"${T}/calls"
+    # 배포 중에 ASG가 서버를 늘린 상황입니다.
+    if [[ -e "${T}/scale_out" ]]; then mv "${T}/scale_out" "${T}/servers"; fi
+    code=0
+    if [[ "${action}" == deploy* && -e "${T}/fail/${id}" ]]; then code="$(cat "${T}/fail/${id}")"; fi
+    echo "${code}" >"${T}/code"
+    echo command-id
+    ;;
+  "ssm get-command-invocation")
+    if [[ ! -e "${T}/registered" ]]; then
+      touch "${T}/registered"
+      echo "An error occurred (InvocationDoesNotExist)" >&2
+      exit 255
+    fi
+    code="$(cat "${T}/code")"
+    jq -n --argjson code "${code}" '{Status: (if $code == 0 then "Success" else "Failed" end), ResponseCode: $code,
+      StandardOutputContent: "server output", StandardErrorContent: ""}'
+    ;;
+  "ssm put-parameter")
+    echo "record $(option --name "$@") $(option --value "$@")" >>"${T}/calls"
+    # 버전을 기록하는 사이에 서버가 늘어난 상황입니다.
+    if [[ -e "${T}/scale_out_late" ]]; then mv "${T}/scale_out_late" "${T}/servers"; fi
+    ;;
+  "ssm get-parameter") cat "${T}/params$(option --name "$@")" ;;
+  "ssm get-parameters-by-path")
+    path="$(option --path "$@")"
+    find "${T}/params${path}" -type f 2>/dev/null | while read -r file; do
+      jq -n --arg name "${file#"${T}/params"}" --rawfile value "${file}" '{Name: $name, Value: $value}'
+    done | jq -s '{Parameters: .}'
+    ;;
+  "ecr get-login-password") echo ecr-password ;;
+  "s3 cp")
+    [[ "$4" == s3://* ]]
+    if [[ "$5" == "-" ]]; then
+      cat "${T}/bundles/${4#s3://test-bucket/}"
+    else
+      echo "record $4 $5" >>"${T}/calls"
+    fi
+    ;;
+  *)
+    echo "예상하지 못한 aws 호출: $*" >&2
+    exit 1
+    ;;
+esac
