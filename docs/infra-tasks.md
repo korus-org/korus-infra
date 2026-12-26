@@ -72,7 +72,7 @@ flowchart TD
 | 코드 | 상태 | 담당 작업과 주요 산출물 | 완료 기준 |
 | --- | --- | --- | --- |
 | `INFRA-003` | 검증 대기 | **VPC 3계층 서브넷·S3 엔드포인트·SG 체이닝** · `shared/backend.tf`, `versions.tf`, `variables.tf`, `network.tf`, `security_groups.tf`, `outputs.tf`, `tests/network.tftest.hcl`, `README.md` | VPC(`10.42.0.0/16`)와 AZ A·C의 퍼블릭·앱·DB 서브넷 6개, IGW, 라우팅 테이블, S3 Gateway Endpoint(배포 번들·문서 버킷 + ECR S3 레이어 읽기 정책)가 생성된다. `sg-alb`(443 인바운드 → `sg-app` 8000 및 `sg-monitor` 3000 아웃바운드), `sg-app`(`sg-alb`·`sg-monitor` 8000 인바운드 → `sg-db` 5432, `sg-monitor` 3100 Alloy 로그 전송 및 외부 443 아웃바운드), `sg-monitor`(`sg-alb` 3000 및 `sg-app` 3100 Loki 인바운드 → `sg-app` 8000 및 외부 443 아웃바운드), `sg-db`(`sg-app` 5432 인바운드 전용)가 직전 SG만 참조하며, Prometheus(9090)·외부 Loki(3100)·SSH(22)·기본 전체 송신 규칙과 DB 인터넷 경로가 없다. *(기존 PR #21 코드에 `sg-app → sg-monitor` TCP 3100 규칙을 `INFRA-008` 착수 시 함께 보강)* |
-| `INFRA-004` | 대기 | **커스텀 도메인·와일드카드 ACM·저장소·관측 기반** · `shared/dns_acm.tf`, `storage_registry.tf`, `observability.tf` | Route 53 호스팅 영역과 `<도메인>` + `*.<도메인>` 와일드카드 ACM 인증서가 DNS 검증으로 `ISSUED` 상태가 된다(`app`, `api`, `monitor` 공용). 비공개 S3 버킷(배포 설정 번들 및 추후 문서·CA 보관용), ECR(`korus-backend` + 이미지 수명주기 정책), Parameter Store 경로 틀(`/korus/dev/*`, `/korus/demo/*` — 이미지 다이제스트 placeholder 포함, `grafana_admin_password`·`discord_webhook_url` `SecureString`은 CLI로 별도 주입), CloudWatch 로그 그룹(14일 보관), SNS 경보 토픽이 생성된다. |
+| `INFRA-004` | 검증 대기 | **커스텀 도메인·와일드카드 ACM·저장소·관측 기반** · `shared/dns_acm.tf`, `storage_registry.tf`, `observability.tf` | Route 53 호스팅 영역과 `<도메인>` + `*.<도메인>` 와일드카드 ACM 인증서가 DNS 검증으로 `ISSUED` 상태가 된다(`app`, `api`, `monitor` 공용). 비공개 S3 버킷(배포 설정 번들 및 추후 문서·CA 보관용), ECR(`korus-backend` + 이미지 수명주기 정책), Parameter Store 경로 틀(`/korus/dev/*`, `/korus/demo/*` — 이미지 다이제스트 placeholder 포함, `grafana_admin_password`·`discord_webhook_url` `SecureString`은 CLI로 별도 주입), CloudWatch 로그 그룹(14일 보관), SNS 경보 토픽이 생성된다. |
 | `INFRA-005` | 진행 중 | **GitHub OIDC 역할 분리 · `TFLint`/`Trivy IaC` 보안 스캔 · `korus-infra` CI/CD** · `.tflint.hcl`, `shared/iam_ci.tf`, `.github/workflows/terraform-ci.yml`, `.github/workflows/shared-apply.yml` | PR마다 `fmt · validate · test`와 함께 **`TFLint` 및 `Trivy IaC` 정적 보안 스캔**(퍼블릭 S3, 과도한 SG 포트, 미암호화 볼륨, IMDSv1 차단)이 자동 실행된다. `var.github_org` 변수 기반 OIDC 역할 5종(`infra-plan`, `infra-shared-apply`, `infra-dev-lifecycle`, `infra-demo-apply`, `backend-deploy`)이 최소 권한으로 생성되고 PR `plan` 코멘트와 `main` 머지 시 `shared` 반영 워크플로가 동작한다. |
 
 ---
@@ -150,6 +150,22 @@ VPC(`10.42.0.0/16`), 가용 영역 2개의 퍼블릭·앱·DB 서브넷 6개, IG
   - S3 엔드포인트 정책에는 ECR 레이어 버킷과 함께 Amazon Linux 2023 패키지 버킷을 허용했다. 빠지면 앱 서버가 부팅할 때 Docker를 설치하지 못한다.
   - `INFRA-004`의 버킷은 `deploy_bucket_name`, `docs_bucket_name` 출력값과 같은 이름으로 만든다.
   - `INFRA-006`은 NAT 기본 경로를 `app_route_table_ids`에 별도 `aws_route`로 추가한다.
+
+### INFRA-004 도메인·인증서·저장소·관측 기반 (`shared/`)
+
+Route 53 호스팅 영역과 와일드카드 인증서, S3 버킷 2개, ECR, 환경별 이미지 다이제스트 파라미터, 로그 그룹 4개, 경보 이메일 토픽을 코드로 작성했다. ([shared/](../shared/) · [적용 방법](../shared/README.md) · 이슈 #43)
+
+- 검증 결과 (`Terraform v1.17.3`, `hashicorp/aws v6.75.0`, AWS 접속 없음):
+  - `terraform fmt -check -recursive`, `terraform validate`, `./scripts/iac-scan.sh`: 통과
+  - `terraform test`: 8개 통과 (모의 자격 증명으로 만든 plan에서 `62 to add, 0 to change, 0 to destroy`, 이 중 26개가 이번에 추가됨)
+  - 퍼블릭 정책 허용, 버전 관리 해제, HTTP 허용, 버킷 이름 변경, 태그 덮어쓰기 허용, 와일드카드 누락 등 위반 10종을 하나씩 넣은 복사본은 `terraform test`가 의도대로 실패했다. 퍼블릭 ACL 허용, 태그 덮어쓰기 허용, 이미지 스캔 해제는 Trivy도 잡았다. 리전을 서울로 바꾼 복사본은 통과했다.
+- **실제 `plan`과 `apply`는 실행하지 않았다.** `INFRA-002` 배포와 도메인 확정이 먼저 필요하다. 인증서 `ISSUED`와 이메일 수신은 그때 확인한다.
+- 다음 작업자가 알아야 할 점:
+  - `shared/`를 적용할 때 `TF_VAR_domain_name`과 `TF_VAR_alert_email`이 필요하다. `INFRA-005`의 `plan`·`shared-apply` 워크플로에도 넣는다. 버킷 이름에 계정 ID가 들어가므로 공개 PR에 `plan`을 댓글로 남길 때는 가린다.
+  - `INFRA-006`은 `acm_certificate_arn`, `route53_zone_id`, `domain_name` 출력값을 쓴다. `acm_certificate_arn`은 발급이 끝난 뒤에만 나온다.
+  - `INFRA-008`은 `log_group_names`와 `alerts_topic_arn`을 쓴다. 첫 배포 전의 `backend_image_digest` 값은 `not-deployed`이므로, 부팅 스크립트는 `sha256:`으로 시작하지 않으면 이미지를 받지 않게 한다.
+  - `INFRA-011`의 백엔드 배포는 같은 태그를 다시 올릴 수 없다. 워크플로를 재실행할 때는 이미 올린 이미지가 있는지 먼저 확인한다.
+  - `grafana_admin_password`와 `discord_webhook_url`은 코드에 없다. [입력 방법](../shared/README.md#4-비밀값-입력)대로 CLI로 넣는다.
 
 ### INFRA-005 Terraform 자동 검사 (1단계)
 
