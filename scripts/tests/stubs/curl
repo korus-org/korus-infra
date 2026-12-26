@@ -1,0 +1,5 @@
+#!/usr/bin/env bash
+# 테스트용 가짜 curl입니다. 미리 띄워 보는 컨테이너는 bad_image에 적힌 버전이면 응답하지 않습니다.
+if [[ "$*" == *172.18.0.9* ]]; then
+  ! grep -qxf "${T}/preflight" "${T}/bad_image" 2>/dev/null
+fi

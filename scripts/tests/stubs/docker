@@ -1,0 +1,41 @@
+#!/usr/bin/env bash
+# 테스트용 가짜 docker입니다. 마지막으로 up한 번들의 version 파일을 $T/running에 적습니다.
+# broken 파일에 적힌 버전은 컨테이너가 계속 재시작하는 것처럼 응답합니다.
+set -euo pipefail
+
+broken() { grep -qx "$1" "${T}/broken" 2>/dev/null; }
+
+case "$1 ${2:-}" in
+  "image prune") ;;
+  "login "*) cat >/dev/null ;;
+  "rm "*) rm -f "${T}/preflight" ;;
+  "inspect "*)
+    if [[ "$*" == *IPAddress* ]]; then
+      echo 172.18.0.9
+    elif broken "$(cat "${T}/running")"; then
+      echo "id restarting 4"
+    else
+      echo "id running 0"
+    fi
+    ;;
+  "compose config")
+    if [[ "$3" == "--services" ]]; then cat services; fi
+    ;;
+  "compose pull") echo "pull $(cat version)" >>"${T}/calls" ;;
+  "compose run")
+    echo "preflight $(cat version)" >>"${T}/calls"
+    cat version >"${T}/preflight"
+    ;;
+  "compose up")
+    cat version >"${T}/running"
+    # 서비스를 지정하지 않은 up은 all로 적습니다.
+    if [[ "${!#}" == "app" ]]; then target="app"; else target="all"; fi
+    echo "up ${target} $(cat version) ${BACKEND_IMAGE:-}" >>"${T}/calls"
+    env >"${T}/env"
+    ;;
+  "compose ps") echo id ;;
+  *)
+    echo "예상하지 못한 docker 호출: $*" >&2
+    exit 1
+    ;;
+esac
