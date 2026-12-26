@@ -16,9 +16,9 @@ TRIVY_IMAGE="ghcr.io/aquasecurity/trivy:0.77.0@sha256:6c905f47039ccead7e05e9c452
 cd "$(dirname "$0")/.."
 
 # 저장소는 읽기 전용으로 연결합니다.
-# count = 0으로 꺼 둔 리소스는 검사되지 않으므로 RDS를 켠 상태로 검사합니다.
+# count = 0으로 꺼 둔 리소스는 검사되지 않으므로 RDS와 워커용 mTLS를 켠 상태로 검사합니다.
 run_in_docker() {
-  docker run --rm -v "$PWD:/data:ro" -w /data -e TF_VAR_enable_rds=true "$@"
+  docker run --rm -v "$PWD:/data:ro" -w /data -e TF_VAR_enable_rds=true -e TF_VAR_enable_worker_mtls=true "$@"
 }
 
 run_tflint() {

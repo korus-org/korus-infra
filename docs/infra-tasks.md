@@ -81,7 +81,7 @@ flowchart TD
 
 | 코드 | 상태 | 담당 작업과 주요 산출물 | 완료 기준 |
 | --- | --- | --- | --- |
-| `INFRA-006` | 대기 | **환경 모듈 — NAT · ALB(`api`·`monitor` 호스트 라우팅) · Alias** · `modules/env_stack/variables.tf`, `nat.tf`, `alb.tf`, `outputs.tf` | AZ A 퍼블릭 NAT Gateway + EIP 및 앱 라우팅 테이블 기본 경로, 2 AZ 퍼블릭 ALB(`sg-alb`), 단일 HTTPS 443 리스너의 호스트 기반 라우팅을 구성한다 — ① `api.<도메인>`: `/metrics`는 `403` 차단하고 나머지만 `tg-app`(HTTP 8000, 헬스체크 `/health`)으로 전달, ② `monitor.<도메인>`(`enable_monitor_ingress = true` 기본값): `tg-grafana`(HTTP 3000, 헬스체크 `/api/health`)로 전달, ③ 미지정 호스트는 `404` 반환(추후 워커 mTLS 8443은 `enable_worker_mtls = false` 토글로 준비). Route 53 `api`·`monitor` Alias와 EIP·NAT 경로가 모듈 삭제 시 함께 제거된다. |
+| `INFRA-006` | 검증 대기 | **환경 모듈 — NAT · ALB(`api`·`monitor` 호스트 라우팅) · Alias** · `modules/env_stack/variables.tf`, `nat.tf`, `alb.tf`, `outputs.tf`, `tests/edge.tftest.hcl` | AZ A 퍼블릭 NAT Gateway + EIP 및 앱 라우팅 테이블 기본 경로, 2 AZ 퍼블릭 ALB(`sg-alb`), 단일 HTTPS 443 리스너의 호스트 기반 라우팅을 구성한다 — ① `api.<도메인>`: 허용한 경로(`/health`, `/health/db`, `/api/*`)만 `tg-app`(HTTP 8000, 헬스체크 `/health`)으로 전달하고 `/metrics`는 모든 호스트에서 `403` 차단, ② `monitor.<도메인>`(`enable_monitor_ingress = true` 기본값): `tg-grafana`(HTTP 3000, 헬스체크 `/api/health`)로 전달, ③ 미지정 호스트와 경로는 `404` 반환(추후 워커 mTLS 8443은 `enable_worker_mtls = false` 토글로 준비). Route 53 `api`·`monitor` Alias와 EIP·NAT 경로가 모듈 삭제 시 함께 제거된다. |
 | `INFRA-007` | 검증 대기 | **환경 모듈 — 격리 RDS 코드 작성(`enable_rds = false` 기본)** · `modules/env_stack/rds.tf`, `variables.tf`, `outputs.tf`, `versions.tf`, `tests/rds.tftest.hcl` | `count = var.enable_rds ? 1 : 0`(기본값 `false`) 조건으로 `db.t4g.micro` Single-AZ PostgreSQL 16(암호화 gp3 20GB, `sg-db`, `publicly_accessible = false`, `rds.force_ssl = 1`, `manage_master_user_password = true`, `dev`/`demo` 삭제 보호·백업 분기)을 구현한다. `enable_rds = false`와 `true` 양쪽 모두 `terraform validate` 및 `plan` 검증을 통과해 추후 변수 1줄로 즉시 DB를 켤 수 있다. |
 | `INFRA-008` | 대기 | **환경 모듈 — 앱 ASG(`FastAPI + Alloy`), 모니터링 EC2(`t3.small` · `Prometheus + Grafana + Loki`)와 경보** · `modules/env_stack/compute.tf`, `monitoring.tf`, `templates/user_data_app.sh.tftpl`, `templates/user_data_monitoring.sh.tftpl`, `alarms.tf` | **공통**: AL2023 x86_64에 1 GiB 스왑 파일, 암호화 gp3 루트 볼륨(앱 8GB · 모니터링 16GB, 종료 시 삭제), `Docker`와 `Docker Compose`(버전·체크섬 고정 설치), Docker 로그 용량 제한, `cpu_credits = "standard"`, 공인 IP 없음, IMDSv2(`hop_limit = 2`)를 적용한다. **앱(`t3.micro`)**: Launch Template과 ASG(`1·1·3`)를 만들고 **`tg-app`만 연결**한다. `Project=korus`·`Role=app` 태그를 전파하고 부팅 시 `FastAPI`와 Docker stdout JSON 로그를 모니터링 서버 `:3100`으로 밀어 넣는 `Alloy`를 함께 기동한다. **모니터링(`t3.small`, 2 GiB RAM)**: ASG 밖의 EC2 1대(`sg-monitor`, AZ A, `Role=monitoring` 태그)를 `tg-grafana`에 등록하고 `Prometheus`·`Grafana`·`Loki`(7일 보관)를 기동한다(`sg-app → sg-monitor` TCP 3100 허용). 전용 IAM 역할에 `ec2:DescribeInstances`와 `grafana_admin_password`·`discord_webhook_url` 읽기를 허용하고 앱 역할에는 이를 차단한다. **경보**: `tg-app`·`tg-grafana` 비정상 대상을 포함한 CloudWatch 경보(`enable_rds` 조건부 포함)를 SNS에 연결한다. |
 | `INFRA-009` | 대기 | **`dev/`·`demo/` 상태 분리와 일일 생성·삭제 워크플로** · `dev/*`, `demo/*`, `.github/workflows/dev-env.yml`, `.github/workflows/demo-deploy.yml`, `scripts/check-leftovers.sh` | `dev/`와 `demo/`가 별도 S3 state 키와 GitHub Environment로 분리되고 동시 가동 방지 점검과 `concurrency` 직렬화가 적용된다. `enable_rds = false` 기본값으로 `dev/` 일일 생성·삭제가 빠르게 완료되며, `plan -destroy`에 `shared/`·`bootstrap/`·`demo/` 자원이 0건이고 삭제 후 `check-leftovers.sh`에서 시간당 과금 잔여 자원이 0개로 확인된다. |
@@ -181,6 +181,32 @@ AWS 로그인이 필요 없는 검사를 [terraform-ci.yml](../.github/workflows
   - State 버킷의 SSE-S3 암호화는 `bootstrap/main.tf`의 `#trivy:ignore:AWS-0132`로 예외 처리했다. 고객 관리 KMS 키를 쓰기로 하면 이 줄을 지운다.
   - Trivy는 실행할 때 검사 규칙 묶음을 내려받는다. 버전을 고정해도 새 규칙 때문에 코드 변경 없이 실패할 수 있다.
   - 버전을 올릴 때는 `scripts/iac-scan.sh`의 태그와 digest를 함께 바꾼다. AWS 룰셋 버전은 `.tflint.hcl`에 있다.
+
+### INFRA-006 환경 모듈 NAT·ALB (`modules/env_stack/`)
+
+앱 서버가 외부로 나가는 경로(NAT Gateway 1개와 EIP, 앱 라우팅 테이블 2개의 기본 경로)와 사용자가 들어오는 경로(ALB, HTTPS 443 리스너, 대상 그룹 2개, `api`·`monitor` Alias)를 추가했다. 노트북 워커용 mTLS 8443은 `enable_worker_mtls`(기본값 꺼짐)로 켠다. (이슈 #36)
+
+| 443으로 들어온 요청 | 결과 |
+| --- | --- |
+| 모든 호스트의 `/metrics` | `403` |
+| `api`의 `/health`, `/health/db`, `/api/*` | `tg-app` (HTTP 8000) |
+| `monitor`의 나머지 경로 | `tg-grafana` (HTTP 3000). `enable_monitor_ingress = false`이면 `404` |
+| 그 밖의 호스트와 경로 | `404` |
+
+- 검증 결과 (`Terraform v1.17.3`, `hashicorp/aws v6.75.0`, AWS 접속 없음):
+  - `terraform fmt -check -recursive`, `terraform validate`, `./scripts/iac-scan.sh`: 통과
+  - `terraform test`: 13개 통과 (이 작업에서 9개 추가). 기본 상태는 `13 to add`, 워커를 켜면 `18 to add`이고 변경·삭제는 0건이다.
+  - `api`의 모든 경로 허용, `/metrics` 규칙 순서 변경, 앱과 Grafana 대상 바꿈, 8443의 인증서 확인 해제처럼 규칙을 잘못 바꾼 복사본 12개는 모두 의도대로 실패했다.
+- **실제 AWS에는 만들지 않았다.** `INFRA-009`에서 `dev/`를 만든 뒤 `https://api.<도메인>/%6Detrics`와 `https://monitor.<도메인>/%6Detrics`가 지표를 돌려주지 않는지 확인한다. AWS 문서는 [경로를 정규화한 뒤 규칙을 평가한다](https://docs.aws.amazon.com/elasticloadbalancing/latest/application/rule-condition-types.html)고만 하고 인코딩을 푸는지는 적지 않았다.
+- 다음 작업자가 알아야 할 점:
+  - `INFRA-004`는 `domain_name`, `route53_zone_id`, `acm_certificate_arn`을 `shared/` 출력값으로 만든다. 모듈의 변수 이름과 같다.
+  - `INFRA-008`은 앱 ASG를 `aws_lb_target_group.app`에, 모니터링 서버를 `aws_lb_target_group.grafana`에 연결한다. `enable_monitor_ingress = false`이면 `tg-grafana`의 상태 검사도 멈추므로 비정상 대상 경보를 함께 끈다.
+  - `INFRA-008`과 `INFRA-010`은 앱 컨테이너에 `UVICORN_TIMEOUT_KEEP_ALIVE=130`을 설정한다. Uvicorn은 기본 5초 뒤 유휴 연결을 끊는데, [ALB의 유휴 시간(120초)보다 길어야](https://repost.aws/knowledge-center/elb-fix-high-latency-on-alb) 간헐적인 502를 피할 수 있다.
+  - 모니터링 서버의 Grafana에는 `GF_METRICS_ENABLED=false`를 설정한다(`korus-backend`의 `monitoring/compose.server.yaml`). Grafana 13.4.1에서 설정 전에는 `/metrics`와 `/%6Detrics`가 모두 지표를 돌려줬고, 설정 후에는 로그인으로 보냈다. Prometheus는 Grafana 지표를 수집하지 않아 영향이 없다.
+  - 앱에 `/api/` 밖의 공개 경로를 추가하면 `alb.tf`의 `api_paths`에도 적는다. ALB 제한 때문에 규칙 하나에 경로는 4개까지다. FastAPI의 `/docs`와 `/openapi.json`은 외부에서 `404`다.
+  - 워커 API는 `/worker/` 아래에 만든다. `/api/` 아래에 두면 인증서 없이 443으로 호출할 수 있다. 8443 인바운드 규칙은 `shared/`의 규칙 표가 아니라 이 모듈에 있고 `worker_ingress_cidrs`에 적은 주소에만 열린다.
+  - 기본 경로와 Alias는 `dev`와 `demo`가 같은 것을 쓴다. 한쪽이 켜진 상태에서 다른 쪽을 만들면 `apply`가 중간에 실패하므로 `INFRA-009`에서 먼저 점검한다.
+  - `count`나 `for_each`로 꺼 둔 리소스를 추가하면 `scripts/iac-scan.sh`의 `TF_VAR_`에도 넣는다. 공개 ALB 지적(`AWS-0053`)은 의도한 것이라 `alb.tf`에서 예외 처리했다.
 
 ### INFRA-007 환경 모듈 RDS (`modules/env_stack/`)
 
