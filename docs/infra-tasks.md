@@ -161,6 +161,27 @@ AWS 로그인이 필요 없는 검사를 [terraform-ci.yml](../.github/workflows
   - `.tf` 파일이 있는 폴더를 자동으로 찾는다. `dev/`, `demo/`를 추가할 때는 `.terraform.lock.hcl`도 커밋해야 하며, 여기에 `linux_amd64` 해시가 있어야 한다.
   - 남은 작업은 OIDC 역할 5종, 실제 계정의 `plan` 코멘트, `shared-apply.yml`이다. `INFRA-002` 배포가 먼저 필요하다.
 
+### INFRA-005 TFLint·Trivy 보안 검사 (2단계)
+
+`terraform-check`에 TFLint와 Trivy IaC 검사를 추가했다. 검사 명령은 [iac-scan.sh](../scripts/iac-scan.sh)에 있고 CI와 로컬에서 같은 명령을 쓴다. (이슈 #41)
+
+```bash
+./scripts/iac-scan.sh          # TFLint와 Trivy 둘 다 (Docker 필요)
+./scripts/iac-scan.sh trivy    # 하나만
+```
+
+- 버전: TFLint 0.66.0 (AWS 룰셋 0.50.0), Trivy 0.77.0. 도구 이미지는 digest로 고정했다. 2026년 3월에 Trivy 릴리스와 액션 태그가 공급망 공격을 받았고(GHSA-69fq-xp46-6x23), 이 저장소의 Actions 허용 목록이 서드파티 액션을 막을 수 있어 액션 대신 이미지를 직접 실행한다.
+- 검증 결과 (AWS 접속 없음):
+  - 현재 코드: `./scripts/iac-scan.sh` 통과 (TFLint 문제 0건, Trivy HIGH/CRITICAL 0건). `terraform fmt`, `validate`, `test` 통과.
+  - 다음 위반을 하나씩 넣은 복사본에서 검사가 실패했다: 퍼블릭 S3(AWS-0086), 인터넷에 22번 또는 전체 포트 개방(AWS-0107), 암호화하지 않은 RDS(AWS-0080)와 EBS(AWS-0026), IMDSv2를 강제하지 않는 시작 템플릿(AWS-0130), 없는 RDS 인스턴스 클래스(TFLint).
+- 다음 작업자가 알아야 할 점:
+  - **Trivy는 5432 포트를 `0.0.0.0/0`에 여는 규칙을 잡지 않는다.** 심각도를 LOW까지 낮춰도 같다. `security_groups.tf`의 규칙 표를 고쳐서 열면 `shared`의 `terraform test`가 막지만, 표 밖에 규칙 리소스를 따로 추가하면 둘 다 통과한다. 보안 그룹 규칙은 표에서만 관리하고, 표 밖에 추가한 규칙은 리뷰에서 확인한다.
+  - Trivy는 HIGH·CRITICAL만 실패로 처리한다. MEDIUM 이하(RDS 삭제 방지, IAM 인증, VPC Flow Logs 등)는 CI 로그에 나오지 않는다. TFLint는 warning만 있어도 실패한다.
+  - `count = 0`인 리소스는 검사되지 않아서 스크립트가 컨테이너에 `TF_VAR_enable_rds=true`를 넣는다. 기본값이 꺼진 리소스를 새로 만들면 여기에 변수를 추가한다. CI job 전체에 설정하면 `rds_is_off_by_default` 테스트가 실패한다.
+  - State 버킷의 SSE-S3 암호화는 `bootstrap/main.tf`의 `#trivy:ignore:AWS-0132`로 예외 처리했다. 고객 관리 KMS 키를 쓰기로 하면 이 줄을 지운다.
+  - Trivy는 실행할 때 검사 규칙 묶음을 내려받는다. 버전을 고정해도 새 규칙 때문에 코드 변경 없이 실패할 수 있다.
+  - 버전을 올릴 때는 `scripts/iac-scan.sh`의 태그와 digest를 함께 바꾼다. AWS 룰셋 버전은 `.tflint.hcl`에 있다.
+
 ### INFRA-007 환경 모듈 RDS (`modules/env_stack/`)
 
 `dev/`와 `demo/`가 함께 쓸 모듈에 PostgreSQL 16 RDS를 추가했다. 기본값은 꺼짐이며 `enable_rds = true`로 켜면 DB 인스턴스, 서브넷 그룹, 파라미터 그룹 3개가 생긴다. (이슈 #24)
