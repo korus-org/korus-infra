@@ -301,4 +301,27 @@ AWS 없이 만들 수 있는 부분을 `korus-backend`에 먼저 구현했다. F
   - `INFRA-010`은 `monitoring/` 폴더 전체를 번들로 올리고 `docker compose -f compose.yaml -f compose.server.yaml up -d --remove-orphans --force-recreate`로 배포한다. `--force-recreate`가 없으면 설정 파일의 내용만 바뀐 배포가 반영되지 않는다. 수집한 수치는 볼륨에 남는다.
   - `GRAFANA_ADMIN_PASSWORD`가 없으면 Compose가 실행을 거부한다. Parameter Store의 `grafana_admin_password`를 읽어 환경 변수로 넘긴다.
   - 앱 컨테이너에는 `FORWARDED_ALLOW_IPS=10.42.0.0/16`을 설정한다. 없으면 FastAPI가 주소 끝의 `/`를 맞추는 리다이렉트를 `http://` 주소로 보내는데, ALB는 443만 받으므로 접속이 실패한다.
-  - 남은 작업은 `/ready`, 앱용 `Dockerfile`과 `compose.yaml`, `deploy.yml`, 실제 배포다.
+  - 남은 작업은 아래 2단계 기록에 있다.
+
+### INFRA-011 서버별 로그 수집 구성 (2단계)
+
+앱 서버용 `compose.server.yaml`(FastAPI + Alloy)과 모니터링 서버용 `monitoring/compose.logs.server.yaml`(Loki)을 `korus-backend`에 추가했다. DB를 끈 환경은 `/health/db`가 200과 `{"status":"disabled"}`로 알리고, DB 장애는 503으로 구분한다. ([이슈](https://github.com/korus-org/korus-backend/issues/56) · [PR](https://github.com/korus-org/korus-backend/pull/59) · `1bef85b`)
+
+| 번들 | 넣는 파일 | `.env`의 `COMPOSE_FILE` |
+| --- | --- | --- |
+| 앱 | `compose.server.yaml`, `monitoring/alloy/server/` | `compose.server.yaml` |
+| 모니터링 | `monitoring/` 폴더의 내용 | `compose.yaml:compose.server.yaml:compose.logs.yaml:compose.logs.server.yaml` |
+
+- 검증 결과 (로컬 Docker에서 두 서버를 별도 Compose 프로젝트로 실행, AWS 접속 없음):
+  - `uv run pytest` 100개, `ruff check`, `ruff format --check`: 통과
+  - Grafana를 거쳐 `request_id`로 로그가 조회됐다. 앱 컨테이너를 지우고 모니터링 구성을 다시 배포한 뒤에도 로그가 남아 있었다.
+  - Loki를 꺼 둔 동안의 로그는 다시 켠 뒤 전송됐다. 로그 파일이 교체되는 동안 쓴 5,000줄도 모두 도착했다.
+  - 가벼운 부하에서 메모리는 FastAPI 119 MiB(상한 512 MiB), Alloy 50 MiB(상한 192 MiB), Loki 86 MiB(상한 256 MiB)였다.
+- **실제 AWS에는 배포하지 않았다.**
+- 다음 작업자가 알아야 할 점:
+  - 앱 서버의 필수 환경 변수는 `BACKEND_IMAGE`, `CORS_ALLOW_ORIGINS`, `LOKI_URL`(`http://<모니터링 사설 IP>:3100`), `EC2_INSTANCE_ID`다. 하나라도 없으면 Compose가 실행을 거부한다.
+  - `INFRA-008`은 `sg-app → sg-monitor` TCP 3100 규칙을 추가하고, 모니터링 서버의 사설 IP를 고정하거나 앱 서버가 부팅할 때 찾을 수 있게 한다. 주소가 바뀌면 앱 서버의 `LOKI_URL`도 다시 넣어야 한다. Loki에는 로그인이 없으므로 3100은 `sg-app`에만 연다.
+  - Alloy는 Docker 소켓 대신 `/var/lib/docker/containers`를 읽는다. `INFRA-008`에서 Docker의 데이터 폴더 위치를 바꾸지 않는다.
+  - 앱이 켜지다 멈췄을 때의 오류문은 비밀값을 가리지 않은 글이라 Loki로 보내지 않는다. `INFRA-010`의 배포가 실패하면 앱 서버에서 `docker logs korus-app-app-1`로 확인한다.
+  - 앱에 환경 변수를 추가하면 `compose.server.yaml`의 `environment`에도 적는다. Parameter Store에만 넣으면 앱에 전달되지 않는다.
+  - 남은 작업은 `/ready`, `deploy.yml`과 배포 결과 알림([이슈](https://github.com/korus-org/korus-backend/issues/23)), 실제 배포다. `deploy.yml`에는 `INFRA-004`의 ECR과 버킷, `INFRA-005`의 `backend-deploy` 역할, `INFRA-010`의 배포 스크립트가 필요하다.
