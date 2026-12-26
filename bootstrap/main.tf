@@ -39,6 +39,9 @@ resource "aws_s3_bucket_versioning" "tfstate" {
   }
 }
 
+# state 버킷은 S3 관리형 키(SSE-S3)로 암호화합니다. 직접 관리하는 KMS 키는
+# 키 비용과 권한 관리가 늘어 쓰지 않으므로, 이 리소스에서만 해당 검사를 끕니다.
+#trivy:ignore:AWS-0132
 resource "aws_s3_bucket_server_side_encryption_configuration" "tfstate" {
   bucket = aws_s3_bucket.tfstate.id
 

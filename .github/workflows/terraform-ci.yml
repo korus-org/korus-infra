@@ -54,3 +54,12 @@ jobs:
             fi
             echo "::endgroup::"
           done
+
+      # 서드파티 액션 대신 digest로 고정한 이미지를 씁니다. 로컬에서도 같은 명령으로 검사합니다.
+      - name: TFLint 검사
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: ./scripts/iac-scan.sh tflint
+
+      - name: Trivy IaC 보안 검사
+        run: ./scripts/iac-scan.sh trivy
