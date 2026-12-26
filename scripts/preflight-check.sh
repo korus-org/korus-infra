@@ -2,7 +2,7 @@
 # KORUS 인프라 배포 전 사전 점검 스크립트 (INFRA-001)
 # - 필수 CLI 도구(terraform >= 1.10, aws, gh) 확인
 # - AWS 계정 자격 증명 및 조직 정책(SCP) 허용 리전 확인 (ap-northeast-2 우선, 차단 시 ap-southeast-2 대안 점검)
-# - 가용 영역(>= 2개), EC2 t3.micro 제공 AZ, RDS PostgreSQL 16 엔진 버전 확인
+# - 가용 영역(>= 2개), EC2 t3.micro(앱)·t3.small(모니터링) 제공 AZ, RDS PostgreSQL 16 엔진 버전 확인
 # - GitHub OIDC Provider 기존 존재 여부, Route 53 호스팅 영역, AWS Budgets API 권한 확인
 #
 # 사용법:
@@ -58,7 +58,7 @@ echo "  [OK] Account ID : ${ACCOUNT_ID}"
 echo "  [OK] Caller ARN : ${CALLER_ARN}"
 
 echo ""
-echo "==> [3/6] 리전 조직 정책(SCP) 및 가용 영역 · t3.micro 제공 확인"
+echo "==> [3/6] 리전 조직 정책(SCP) 및 가용 영역 · t3.micro / t3.small 제공 확인"
 ACTIVE_REGION=""
 CANDIDATE_REGIONS=()
 if [[ -n "${TARGET_REGION}" ]]; then
@@ -92,18 +92,20 @@ if (( ${#AZ_ARR[@]} < 2 )); then
 fi
 echo "  [OK] 선택된 활성 리전 : ${ACTIVE_REGION} (가용 영역 ${#AZ_ARR[@]}개: ${AZ_LIST})"
 
-T3_AZS="$(aws ec2 describe-instance-type-offerings \
-  --region "${ACTIVE_REGION}" \
-  --location-type availability-zone \
-  --filters Name=instance-type,Values=t3.micro \
-  --query 'InstanceTypeOfferings[].Location' \
-  --output text)"
-read -r -a T3_ARR <<<"${T3_AZS}"
-if (( ${#T3_ARR[@]} < 2 )); then
-  echo "  [FAIL] ${ACTIVE_REGION}에서 t3.micro를 제공하는 AZ가 2개 미만입니다: ${T3_AZS}" >&2
-  exit 1
-fi
-echo "  [OK] t3.micro 제공 AZ : ${T3_AZS}"
+for itype in t3.micro t3.small; do
+  ITYPE_AZS="$(aws ec2 describe-instance-type-offerings \
+    --region "${ACTIVE_REGION}" \
+    --location-type availability-zone \
+    --filters Name=instance-type,Values="${itype}" \
+    --query 'InstanceTypeOfferings[].Location' \
+    --output text)"
+  read -r -a ITYPE_ARR <<<"${ITYPE_AZS}"
+  if (( ${#ITYPE_ARR[@]} < 2 )); then
+    echo "  [FAIL] ${ACTIVE_REGION}에서 ${itype}를 제공하는 AZ가 2개 미만입니다: ${ITYPE_AZS}" >&2
+    exit 1
+  fi
+  echo "  [OK] ${itype} 제공 AZ : ${ITYPE_AZS}"
+done
 
 echo ""
 echo "==> [4/6] RDS PostgreSQL 16 엔진 지원 버전 확인 (${ACTIVE_REGION})"
