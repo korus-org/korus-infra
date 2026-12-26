@@ -15,6 +15,11 @@ override_data {
   values = { account_id = "123456789012" }
 }
 
+variables {
+  domain_name = "example.com"
+  alert_email = "alert@example.com"
+}
+
 run "subnets" {
   command = plan
 

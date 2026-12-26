@@ -41,3 +41,24 @@ variable "vpc_cidr" {
     error_message = "vpc_cidr은 10.42.0.0/16처럼 /16 대역이어야 합니다."
   }
 }
+
+variable "domain_name" {
+  description = "app · api · monitor를 붙일 도메인. 예: example.com (TF_VAR_domain_name으로 전달)"
+  type        = string
+
+  validation {
+    condition     = can(regex("^([a-z0-9]([a-z0-9-]*[a-z0-9])?\\.)+[a-z]{2,}$", var.domain_name))
+    error_message = "domain_name은 https://나 *. 없이 example.com처럼 소문자로 적어야 합니다."
+  }
+}
+
+variable "alert_email" {
+  description = "CloudWatch 경보를 받을 이메일. 공개 저장소에 남지 않도록 TF_VAR_alert_email로 전달합니다."
+  type        = string
+  sensitive   = true
+
+  validation {
+    condition     = can(regex("^[^@\\s]+@[^@\\s]+\\.[^@\\s]+$", var.alert_email))
+    error_message = "유효한 이메일 주소를 TF_VAR_alert_email 환경변수로 전달해 주세요."
+  }
+}
