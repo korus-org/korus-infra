@@ -95,7 +95,7 @@ flowchart TD
 | 코드 | 상태 | 담당 작업과 주요 산출물 | 완료 기준 |
 | --- | --- | --- | --- |
 | `INFRA-010` | 검증 대기 | **SSM 앱·모니터링 서버별 배포·헬스 검증·롤백 스크립트** · `scripts/ssm-deploy.sh`(Actions에서 실행), `scripts/server-deploy.sh`(서버에서 실행), `scripts/tests/`, `.github/workflows/deploy-scripts-ci.yml` | 배포 대상(`app` 또는 `monitoring`)을 인자로 받아 EC2 `Role` 태그로 서버를 고르고 한 대씩 배포한다. 대상 서버는 `korus-backend` 배포 워크플로가 올린 이미지 다이제스트와 번들을 내려받아 `docker compose pull && docker compose up -d --remove-orphans`로 반영한다. 함께 쓸 compose 파일은 번들의 `.env`에 `COMPOSE_FILE`로 적고, 모니터링에는 `--force-recreate`를 붙인다. 앱은 FastAPI(`/health`)와 `Alloy` 기동 상태를, 모니터링은 Prometheus(`/-/healthy`)·Grafana(`/api/health`)·Loki(`/ready`)를 서버 안에서 확인하고, 실패한 대상만 직전 다이제스트·번들로 자동 롤백한다. 모니터링 배포가 실패해도 앱은 그대로 유지된다. |
-| `INFRA-011` | 진행 중 | **백엔드 연동 — FastAPI + Prometheus/Grafana/Loki/Alloy 자동 배포** · `korus-backend`(FastAPI `/health`·`/health/db`·`/metrics`, 앱+Alloy용 서버 `compose`, `monitoring/`의 서버용 `Prometheus·Grafana·Loki` 구성, `.github/workflows/deploy.yml`) 연동 검증 | `korus-backend` `main` 반영 시 ECR 푸시와 SSM 배포가 자동 실행된다. ① `https://api.<도메인>/health` 200 응답(`enable_rds=false`일 때 DB 비활성 상태 정상 구분), ② `https://api.<도메인>/metrics` 외부 직접 접근 `403` 차단, ③ `Prometheus`(내부 9090, 3일 보관)가 EC2 태그로 앱 서버를 모두 찾아 `/metrics`를 스크레이프하고 각 앱 서버의 `Alloy`가 Docker JSON 로그를 모니터링 서버 `Loki`(내부 3100, 7일 보관)로 전송, ④ **`https://monitor.<도메인>` 접속 시 관리자 로그인 후 FastAPI 메트릭 대시보드와 `korus-logs`(`request_id` JSON 로그 추적) 대시보드가 모두 실시간 조회**되며 Discord 장애·배포 알림이 동작한다. |
+| `INFRA-011` | 검증 대기 | **백엔드 연동 — FastAPI + Prometheus/Grafana/Loki/Alloy 자동 배포** · `korus-backend`(FastAPI `/health`·`/health/db`·`/metrics`, 앱+Alloy용 서버 `compose`, `monitoring/`의 서버용 `Prometheus·Grafana·Loki` 구성, `.github/workflows/deploy.yml`) 연동 검증 | `korus-backend` `main` 반영 시 ECR 푸시와 SSM 배포가 자동 실행된다. ① `https://api.<도메인>/health` 200 응답(`enable_rds=false`일 때 DB 비활성 상태 정상 구분), ② `https://api.<도메인>/metrics` 외부 직접 접근 `403` 차단, ③ `Prometheus`(내부 9090, 3일 보관)가 EC2 태그로 앱 서버를 모두 찾아 `/metrics`를 스크레이프하고 각 앱 서버의 `Alloy`가 Docker JSON 로그를 모니터링 서버 `Loki`(내부 3100, 7일 보관)로 전송, ④ **`https://monitor.<도메인>` 접속 시 관리자 로그인 후 FastAPI 메트릭 대시보드와 `korus-logs`(`request_id` JSON 로그 추적) 대시보드가 모두 실시간 조회**되며 Discord 장애·배포 알림이 동작한다. |
 | `INFRA-012` | 대기 | **프론트 연동 — Vercel 자동 배포와 3종 도메인 E2E** · `shared/vercel.tf`(또는 Vercel 도메인·환경변수 구성) 및 `korus-frontend/.github/workflows/deploy.yml` 연동 검증 | `korus-frontend` `main` 반영 시 Actions CLI(`vercel pull` → `build --prod` → `deploy --prebuilt --prod`)로 배포되고 `app.<도메인>` 커스텀 도메인이 연결된다. 브라우저에서 `https://app.<도메인>` 접속 시 TLS·CORS 오류 없이 `https://api.<도메인>/health` 응답을 화면에 표시하고, 해당 호출의 메트릭과 `request_id` 로그가 `https://monitor.<도메인>`에 실시간 반영된다. |
 | `INFRA-013` | 대기 | **통합 리허설(3종 도메인·메트릭/로그 대시보드·복구·일일 삭제 0원) 및 운영 런북** · `docs/rehearsal-runbook.md` | ① `app.` · `api.` · `monitor.` 3종 도메인 HTTPS 연동 및 실시간 메트릭·`request_id` 로그 조회 확인, ② 비인가 접근(`/metrics` 외부 호출, Grafana 무인증 접근, Prometheus 9090 · Loki 3100 외부 접근, SSH) 차단 확인, ③ 앱(`t3.micro`)·모니터링(`t3.small`) 각각의 메모리·스왑 여유 실측, 앱 EC2 강제 종료 시 ASG 자동 복구 및 종료된 앱 인스턴스의 로그가 모니터링 서버 `Loki`에 보존되는지 확인, ④ `dev` `destroy` 후 잔여 과금 리소스 0개와 생성·삭제 소요 시간을 실측해 런북에 기록한다. |
 
@@ -325,3 +325,19 @@ AWS 없이 만들 수 있는 부분을 `korus-backend`에 먼저 구현했다. F
   - 앱이 켜지다 멈췄을 때의 오류문은 비밀값을 가리지 않은 글이라 Loki로 보내지 않는다. `INFRA-010`의 배포가 실패하면 앱 서버에서 `docker logs korus-app-app-1`로 확인한다.
   - 앱에 환경 변수를 추가하면 `compose.server.yaml`의 `environment`에도 적는다. Parameter Store에만 넣으면 앱에 전달되지 않는다.
   - 남은 작업은 `/ready`, `deploy.yml`과 배포 결과 알림([이슈](https://github.com/korus-org/korus-backend/issues/23)), 실제 배포다. `deploy.yml`에는 `INFRA-004`의 ECR과 버킷, `INFRA-005`의 `backend-deploy` 역할, `INFRA-010`의 배포 스크립트가 필요하다.
+
+### INFRA-011 자동 배포 워크플로 (3단계)
+
+`korus-backend`에 `main` 반영 시 자동 배포하는 워크플로를 추가했다. 배포 결과는 디스코드로 알린다. ([이슈](https://github.com/korus-org/korus-backend/issues/60) · [PR](https://github.com/korus-org/korus-backend/pull/61))
+
+- 이미지를 커밋 SHA 태그로 ECR에 올리고 번들을 올린 뒤 `korus-infra` `main`의 `ssm-deploy.sh`를 실행한다. 이 스크립트의 인자, 번들 규칙, 성공할 때 남기는 `[OK]` 줄을 바꾸면 백엔드의 배포나 알림에 영향이 있다.
+- 검증 결과 (AWS 접속 없음):
+  - `uv run pytest` 103개와 `actionlint`를 통과했다. 번들만으로 실행할 수 없게 만든 복사본 6개에서는 모두 테스트가 실패했다.
+  - 워크플로의 `run` 단계를 모의 AWS로 실행해 27개 항목을 확인했다.
+  - 워크플로가 만드는 번들을 AL2023 컨테이너에서 `server-deploy.sh`로 두 번 배포했다. 상태 검사가 통과했고 `request_id` 로그가 Grafana에서 조회됐다.
+- **실제 AWS 배포와 GitHub Actions의 배포 실행은 확인하지 않았다.** 지금은 설정 변수가 없어 배포 작업을 건너뛴다.
+- `INFRA-005`에서 할 일 (#50):
+  - 두 저장소의 OIDC `sub`에는 조직과 저장소의 ID가 붙는다. `korus-backend`의 `main`은 `repo:korus-org@371805748/korus-backend@1505523827:ref:refs/heads/main`이고, `korus-infra`는 `repo:korus-org@371805748/korus-infra@1505512580`으로 시작한다. 이름만 적은 신뢰 정책으로는 역할을 받지 못한다.
+  - `backend-deploy` 역할에는 `INFRA-010`에 적은 권한과 `ecr:DescribeImages`가 필요하다. 워크플로는 GitHub Environment를 쓰지 않으므로 신뢰 조건은 `main` 브랜치로 건다.
+- 배포 켜기 (`INFRA-005`·`008`·`009` 이후): `korus-backend`에 Variable `DEPLOY_ENVIRONMENT`(`dev` 또는 `demo`)·`AWS_REGION`, Secret `AWS_DEPLOY_ROLE_ARN`·`DEPLOY_BUCKET`·`DEPLOY_DISCORD_WEBHOOK_URL`을 넣는다. 그다음 `develop`을 `main`에 병합하거나 Actions에서 **배포**를 실행한다.
+- 남은 작업: 위 설정 입력, 실제 배포 확인, `/ready`. `/ready`는 DB 스키마까지 검사하므로 마이그레이션이 생긴 뒤에 만든다. ALB가 외부에 열지 않는 경로라 위 완료 기준에는 들어가지 않는다.
