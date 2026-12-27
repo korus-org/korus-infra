@@ -73,7 +73,7 @@ flowchart TD
 | --- | --- | --- | --- |
 | `INFRA-003` | 검증 대기 | **VPC 3계층 서브넷·S3 엔드포인트·SG 체이닝** · `shared/backend.tf`, `versions.tf`, `variables.tf`, `network.tf`, `security_groups.tf`, `outputs.tf`, `tests/network.tftest.hcl`, `README.md` | VPC(`10.42.0.0/16`)와 AZ A·C의 퍼블릭·앱·DB 서브넷 6개, IGW, 라우팅 테이블, S3 Gateway Endpoint(배포 번들·문서 버킷 + ECR S3 레이어 읽기 정책)가 생성된다. `sg-alb`(443 인바운드 → `sg-app` 8000 및 `sg-monitor` 3000 아웃바운드), `sg-app`(`sg-alb`·`sg-monitor` 8000 인바운드 → `sg-db` 5432, `sg-monitor` 3100 Alloy 로그 전송 및 외부 443 아웃바운드), `sg-monitor`(`sg-alb` 3000 및 `sg-app` 3100 Loki 인바운드 → `sg-app` 8000 및 외부 443 아웃바운드), `sg-db`(`sg-app` 5432 인바운드 전용)가 직전 SG만 참조하며, Prometheus(9090)·외부 Loki(3100)·SSH(22)·기본 전체 송신 규칙과 DB 인터넷 경로가 없다. *(`sg-app → sg-monitor` TCP 3100 규칙은 `INFRA-008`에서 보강 완료)* |
 | `INFRA-004` | 검증 대기 | **커스텀 도메인·와일드카드 ACM·저장소·관측 기반** · `shared/dns_acm.tf`, `storage_registry.tf`, `observability.tf` | Route 53 호스팅 영역과 `<도메인>` + `*.<도메인>` 와일드카드 ACM 인증서가 DNS 검증으로 `ISSUED` 상태가 된다(`app`, `api`, `monitor` 공용). 비공개 S3 버킷(배포 설정 번들 및 추후 문서·CA 보관용), ECR(`korus-backend` + 이미지 수명주기 정책), Parameter Store 경로 틀(`/korus/dev/*`, `/korus/demo/*` — 이미지 다이제스트 placeholder 포함, `grafana_admin_password`·`discord_webhook_url` `SecureString`은 CLI로 별도 주입), CloudWatch 로그 그룹(14일 보관), SNS 경보 토픽이 생성된다. |
-| `INFRA-005` | 진행 중 | **GitHub OIDC 역할 분리 · `TFLint`/`Trivy IaC` 보안 스캔 · `korus-infra` CI/CD** · `.tflint.hcl`, `shared/iam_ci.tf`, `.github/workflows/terraform-ci.yml`, `.github/workflows/shared-apply.yml` | PR마다 `fmt · validate · test`와 함께 **`TFLint` 및 `Trivy IaC` 정적 보안 스캔**(퍼블릭 S3, 과도한 SG 포트, 미암호화 볼륨, IMDSv1 차단)이 자동 실행된다. `var.github_org` 변수 기반 OIDC 역할 5종(`infra-plan`, `infra-shared-apply`, `infra-dev-lifecycle`, `infra-demo-apply`, `backend-deploy`)이 최소 권한으로 생성되고 PR `plan` 코멘트와 `main` 머지 시 `shared` 반영 워크플로가 동작한다. |
+| `INFRA-005` | 검증 대기 | **GitHub OIDC 역할 분리 · `TFLint`/`Trivy IaC` 보안 스캔 · `korus-infra` CI/CD** · `.tflint.hcl`, `shared/iam_ci.tf`, `.github/workflows/terraform-ci.yml`, `.github/workflows/shared-apply.yml` | PR마다 `fmt · validate · test`와 함께 **`TFLint` 및 `Trivy IaC` 정적 보안 스캔**(퍼블릭 S3, 과도한 SG 포트, 미암호화 볼륨, IMDSv1 차단)이 자동 실행된다. `var.github_org` 변수 기반 OIDC 역할 5종(`infra-plan`, `infra-shared-apply`, `infra-dev-lifecycle`, `infra-demo-apply`, `backend-deploy`)이 최소 권한으로 생성되고 PR `plan` 코멘트와 `main` 머지 시 `shared` 반영 워크플로가 동작한다. |
 
 ---
 
@@ -197,6 +197,30 @@ AWS 로그인이 필요 없는 검사를 [terraform-ci.yml](../.github/workflows
   - State 버킷의 SSE-S3 암호화는 `bootstrap/main.tf`의 `#trivy:ignore:AWS-0132`로 예외 처리했다. 고객 관리 KMS 키를 쓰기로 하면 이 줄을 지운다.
   - Trivy는 실행할 때 검사 규칙 묶음을 내려받는다. 버전을 고정해도 새 규칙 때문에 코드 변경 없이 실패할 수 있다.
   - 버전을 올릴 때는 `scripts/iac-scan.sh`의 태그와 digest를 함께 바꾼다. AWS 룰셋 버전은 `.tflint.hcl`에 있다.
+
+### INFRA-005 GitHub OIDC 역할 5종과 `plan`·`shared` 반영 워크플로 (3단계)
+
+장기 Access Key 없이 GitHub Actions가 AWS에 접근할 수 있도록 OIDC 역할 5종([shared/iam_ci.tf](../shared/iam_ci.tf)), PR `plan` 댓글 워크플로([terraform-ci.yml](../.github/workflows/terraform-ci.yml) `terraform-plan` 잡과 [terraform-plan-comment.js](../.github/scripts/terraform-plan-comment.js)), `main` 병합 시 `shared/` 자동 반영 워크플로([shared-apply.yml](../.github/workflows/shared-apply.yml))를 추가했다. (이슈 #50)
+
+| 역할 | 신뢰 조건 (`StringEquals`) | 주요 권한 범위 |
+| --- | --- | --- |
+| `korus-infra-plan` | `repo:korus-org@371805748/korus-infra@1505512580:pull_request` | `shared`·`dev`·`demo` 상태 읽기(`-lock=false`), AWS 리소스 `Describe*`/`Get*` 읽기 전용 (`bootstrap` 상태·비밀값·`docs` 객체 차단) |
+| `korus-infra-shared-apply` | `repo:korus-org@371805748/korus-infra@1505512580:environment:shared` | `shared/terraform.tfstate(.tflock)`와 `shared/` 자원, `korus-*` IAM 역할·정책 관리 |
+| `korus-infra-dev-lifecycle` | `repo:korus-org@371805748/korus-infra@1505512580:environment:dev` | `shared` 상태 읽기 + `dev` 상태·자원만 관리(태그 `Project=korus`, `Environment=dev` 격리, 관리형 정책 3종 분할) |
+| `korus-infra-demo-apply` | `repo:korus-org@371805748/korus-infra@1505512580:environment:demo` | `shared` 상태 읽기 + `demo` 상태·자원만 관리(태그 `Project=korus`, `Environment=demo` 격리, 관리형 정책 3종 분할) |
+| `korus-backend-deploy` | `repo:korus-org@371805748/korus-backend@1505523827:ref:refs/heads/main` | `korus-backend` ECR 푸시(`ecr:DescribeImages` 포함), 배포 버킷 `dev/*`·`demo/*` 읽기·쓰기, `AWS-RunShellScript` + 태그 서버 `ssm:SendCommand`, `backend_image_digest` 기록 |
+
+- 검증 결과 (`Terraform v1.17.3`, `hashicorp/aws v6.75.0`, `Node v24.24.0`, AWS 접속 없음):
+  - `terraform fmt -check -diff -recursive`, `terraform validate`, `./scripts/iac-scan.sh`: 통과 (TFLint 문제 0건, Trivy HIGH/CRITICAL 0건, `#trivy:ignore` 추가 없음)
+  - `terraform test`: 전체 44개 통과 (`bootstrap` 2 + `shared` 19(신규 11) + `modules/env_stack` 23). `shared/` 모의 plan은 `84 to add, 0 to change, 0 to destroy`(이 중 20개 추가), 서울 리전(`ap-northeast-2`) 전환 테스트와 AWS 정책 크기 한도(인라인 10,240자 · 관리형 6,144자), OIDC 불변 주체(`use_immutable_subject`) 및 조직 이관 검증 통과.
+  - `node --test .github/scripts/terraform-plan-comment.test.js`: 4개 통과 (AWS 계정 ID·민감값 마스킹, 삭제·교체 경고, 65KB 이하 절단, 동일 디렉터리 댓글 갱신).
+  - 부정 검증: 신뢰 정책 `StringLike` 변경, `infra-plan` 쓰기 추가, `infra-plan`의 `bootstrap/*` 읽기, `dev`/`demo` 상태 교차 접근, `iam:PassRole` 와일드카드, `backend-deploy`의 `s3:DeleteObject`, `ec2:*` 와일드카드 등 7종 위반 복사본이 모두 `terraform test`에서 의도대로 실패했다. `*` 와일드카드는 Trivy(`AWS-0057`)도 잡았다.
+- **실제 AWS에는 적용하지 않았다.** `INFRA-002`와 `INFRA-004` 최초 수동 `apply`가 먼저 필요하다. 그때까지 `TFSTATE_BUCKET`·`AWS_PLAN_ROLE_ARN` 변수가 비어 있어 `terraform-plan`과 `shared-apply`는 실패하지 않고 건너뛴다.
+- 다음 작업자가 알아야 할 점:
+  - 두 저장소는 GitHub OIDC 불변 주체(`use_immutable_subject = true`)가 켜져 있어 `gh api repos/korus-org/<저장소>/actions/oidc/customization/sub`로 확인한 `sub_claim_prefix`를 기본값으로 반영했다. 저장소를 다른 조직으로 옮길 때는 `github_org`와 함께 `github_org_id`·`github_infra_repo_id`·`github_backend_repo_id`도 갱신한다.
+  - 최초 `shared/` 수동 적용 뒤 출력된 `ci_role_arns`를 [shared/README.md](../shared/README.md#5-github-actions-연동-infra-005) 절차대로 GitHub에 등록한다. **`shared`·`dev`·`demo` GitHub Environment는 반드시 배포 브랜치를 `main`으로만 제한**하고 `shared`·`demo`에는 승인자를 지정한다.
+  - `INFRA-009`: `dev/`와 `demo/`의 `provider "aws"` `default_tags`에 `Project = var.project`와 `Environment = "dev"|"demo"`를 반드시 넣는다(`INFRA-008`의 Launch Template과 `nat.tf`의 NAT·EIP 격리에 필요). `dev-env.yml`은 `environment: dev`, `demo-deploy.yml`은 `environment: demo`에서 각 환경의 `AWS_ROLE_ARN`으로 로그인한다.
+  - `INFRA-011`: `korus-backend`의 `deploy.yml`(#61)이 요구하는 `use_immutable_subject` `sub`와 `ecr:DescribeImages` 권한을 `korus-backend-deploy`에 반영했다.
 
 ### INFRA-006 환경 모듈 NAT·ALB (`modules/env_stack/`)
 
