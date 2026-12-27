@@ -92,3 +92,8 @@ output "alerts_topic_arn" {
   description = "CloudWatch 경보를 보낼 SNS 토픽 ARN"
   value       = aws_sns_topic.alerts.arn
 }
+
+output "ci_role_arns" {
+  description = "GitHub Actions OIDC 역할 ARN (infra-plan, infra-shared-apply, infra-dev-lifecycle, infra-demo-apply, backend-deploy)"
+  value       = { for name, role in aws_iam_role.ci : name => role.arn }
+}

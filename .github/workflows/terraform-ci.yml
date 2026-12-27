@@ -1,6 +1,6 @@
-# PR의 Terraform 코드를 AWS 로그인 없이 검사합니다.
-# .tf 파일이 있는 폴더를 자동으로 찾으므로 dev/, demo/가 추가돼도 고칠 필요가 없습니다.
-# modules/도 자체 테스트가 있으므로 같은 방식으로 검사합니다.
+# PR과 main의 Terraform 코드를 검사합니다. (INFRA-005)
+# 1) terraform-check: AWS 로그인 없이 fmt · validate · test · TFLint · Trivy 실행
+# 2) terraform-plan: AWS 설정(TFSTATE_BUCKET, AWS_PLAN_ROLE_ARN)이 준비된 PR에서 읽기 전용 plan 댓글 작성
 name: Terraform CI
 
 # 필수 검사로 지정할 수 있도록 paths로 거르지 않습니다. 거르면 문서만 바꾼 PR이 검사 대기 상태로 멈춥니다.
@@ -22,6 +22,8 @@ jobs:
     name: terraform-check
     runs-on: ubuntu-latest
     timeout-minutes: 10
+    permissions:
+      contents: read
     env:
       TF_IN_AUTOMATION: "true"
     steps:
@@ -55,6 +57,9 @@ jobs:
             echo "::endgroup::"
           done
 
+      - name: Plan 댓글 스크립트 테스트
+        run: node --test .github/scripts/terraform-plan-comment.test.js
+
       # 서드파티 액션 대신 digest로 고정한 이미지를 씁니다. 로컬에서도 같은 명령으로 검사합니다.
       - name: TFLint 검사
         env:
@@ -63,3 +68,160 @@ jobs:
 
       - name: Trivy IaC 보안 검사
         run: ./scripts/iac-scan.sh trivy
+
+  plan:
+    name: terraform-plan
+    needs: check
+    # 포크 PR과 AWS 부트스트랩 전에는 건너뜁니다.
+    if: >-
+      github.event_name == 'pull_request' &&
+      github.event.pull_request.head.repo.full_name == github.repository &&
+      vars.TFSTATE_BUCKET != '' &&
+      vars.AWS_PLAN_ROLE_ARN != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      id-token: write
+      pull-requests: write
+    env:
+      TF_IN_AUTOMATION: "true"
+      AWS_REGION: ${{ vars.AWS_REGION || 'ap-southeast-2' }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+
+      - name: 변경된 Terraform 스택 확인
+        id: changes
+        shell: bash
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -euo pipefail
+          changed="$(git diff --name-only "$BASE_SHA" "$HEAD_SHA")"
+          targets=()
+
+          if printf '%s\n' "$changed" | grep -q '^shared/'; then
+            targets+=(shared)
+          fi
+          if [ -f dev/backend.tf ] && printf '%s\n' "$changed" | grep -qE '^(dev/|modules/)'; then
+            targets+=(dev)
+          fi
+          if [ -f demo/backend.tf ] && printf '%s\n' "$changed" | grep -qE '^(demo/|modules/)'; then
+            targets+=(demo)
+          fi
+
+          echo "targets=${targets[*]}" >> "$GITHUB_OUTPUT"
+
+      - name: AWS OIDC 로그인 (읽기 전용 infra-plan)
+        if: steps.changes.outputs.targets != ''
+        uses: aws-actions/configure-aws-credentials@789683517d297d8e6dae7a179e3ab5483a61a739 # v6.3.3
+        with:
+          role-to-assume: ${{ vars.AWS_PLAN_ROLE_ARN }}
+          aws-region: ${{ env.AWS_REGION }}
+          role-session-name: gha-infra-plan-${{ github.run_id }}
+          mask-aws-account-id: true
+
+      - uses: hashicorp/setup-terraform@dfe3c3f87815947d99a8997f908cb6525fc44e9e # v4.0.1
+        if: steps.changes.outputs.targets != ''
+        with:
+          terraform_version: 1.17.3
+          terraform_wrapper: false
+
+      - name: Terraform Plan 실행
+        id: plan
+        if: steps.changes.outputs.targets != ''
+        shell: bash
+        env:
+          TARGETS: ${{ steps.changes.outputs.targets }}
+          TFSTATE_BUCKET: ${{ vars.TFSTATE_BUCKET }}
+          SHARED_DOMAIN_NAME: ${{ vars.DOMAIN_NAME }}
+          SHARED_ALERT_EMAIL: ${{ secrets.ALERT_EMAIL }}
+          TF_VAR_aws_region: ${{ env.AWS_REGION }}
+          TF_PLUGIN_CACHE_DIR: ${{ runner.temp }}/terraform-plugins
+        run: |
+          set -euo pipefail
+          mkdir -p "$TF_PLUGIN_CACHE_DIR"
+
+          account_id="$(aws sts get-caller-identity --query Account --output text)"
+          echo "::add-mask::${account_id}"
+          echo "account_id=${account_id}" >> "$GITHUB_OUTPUT"
+
+          failed=false
+          for dir in $TARGETS; do
+            echo "::group::terraform plan ($dir)"
+            out_file="${RUNNER_TEMP}/plan-${dir}.txt"
+            code_file="${RUNNER_TEMP}/plan-${dir}.code"
+
+            if [ "$dir" = "shared" ] && { [ -z "$SHARED_DOMAIN_NAME" ] || [ -z "$SHARED_ALERT_EMAIL" ]; }; then
+              echo "Error: shared/ plan에는 Repository Variable DOMAIN_NAME과 Secret ALERT_EMAIL이 필요합니다." > "$out_file"
+              echo "1" > "$code_file"
+              failed=true
+              echo "::endgroup::"
+              continue
+            fi
+
+            if ! terraform -chdir="$dir" init -input=false -no-color -lockfile=readonly \
+              -backend-config="bucket=${TFSTATE_BUCKET}" \
+              -backend-config="region=${AWS_REGION}" > "$out_file" 2>&1; then
+              echo "1" > "$code_file"
+              failed=true
+              echo "::endgroup::"
+              continue
+            fi
+
+            set +e
+            # infra-plan 역할은 State 버킷 읽기 전용이므로 -lock=false로 잠금 파일 쓰기를 피합니다.
+            if [ "$dir" = "shared" ]; then
+              TF_VAR_domain_name="$SHARED_DOMAIN_NAME" \
+              TF_VAR_alert_email="$SHARED_ALERT_EMAIL" \
+              TF_VAR_tfstate_bucket_name="$TFSTATE_BUCKET" \
+                terraform -chdir="$dir" plan -input=false -no-color -lock=false -detailed-exitcode > "$out_file" 2>&1
+            else
+              terraform -chdir="$dir" plan -input=false -no-color -lock=false -detailed-exitcode > "$out_file" 2>&1
+            fi
+            code=$?
+            set -e
+
+            echo "$code" > "$code_file"
+            if [ "$code" -ne 0 ] && [ "$code" -ne 2 ]; then
+              failed=true
+            fi
+            echo "::endgroup::"
+          done
+
+          echo "failed=${failed}" >> "$GITHUB_OUTPUT"
+
+      - name: PR에 마스킹된 Plan 댓글 작성
+        if: always() && steps.changes.outputs.targets != '' && steps.plan.outputs.account_id != ''
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+        env:
+          TARGETS: ${{ steps.changes.outputs.targets }}
+          AWS_ACCOUNT_ID: ${{ steps.plan.outputs.account_id }}
+          REDACT_VALUES: |
+            ${{ secrets.ALERT_EMAIL }}
+            ${{ vars.TFSTATE_BUCKET }}
+          PLAN_FAILED: ${{ steps.plan.outputs.failed }}
+          WORKFLOW_RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        with:
+          script: |
+            const fs = require('node:fs');
+            const path = require('node:path');
+            const postPlanComment = require('./.github/scripts/terraform-plan-comment.js');
+
+            const targets = (process.env.TARGETS || '').split(/\s+/).filter(Boolean);
+            for (const dir of targets) {
+              const planFile = path.join(process.env.RUNNER_TEMP, `plan-${dir}.txt`);
+              const codeFile = path.join(process.env.RUNNER_TEMP, `plan-${dir}.code`);
+              process.env.PLAN_DIR = dir;
+              process.env.PLAN_FILE = planFile;
+              process.env.PLAN_EXIT_CODE = fs.existsSync(codeFile) ? fs.readFileSync(codeFile, 'utf8').trim() : '1';
+              await postPlanComment({ github, context, core });
+            }
+
+            if (process.env.PLAN_FAILED === 'true') {
+              core.setFailed('하나 이상의 Terraform plan이 실패했습니다. PR 댓글과 Actions 로그를 확인해 주세요.');
+            }

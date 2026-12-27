@@ -62,3 +62,106 @@ variable "alert_email" {
     error_message = "유효한 이메일 주소를 TF_VAR_alert_email 환경변수로 전달해 주세요."
   }
 }
+
+variable "github_org" {
+  description = "GitHub OIDC 신뢰 정책에 허용할 조직(또는 사용자) 이름. 저장소를 옮길 때 이 변수와 ID 변수를 함께 바꿉니다."
+  type        = string
+  default     = "korus-org"
+
+  validation {
+    condition     = can(regex("^[A-Za-z0-9]([A-Za-z0-9-]{0,37}[A-Za-z0-9])?$", var.github_org)) && !strcontains(var.github_org, "--")
+    error_message = "github_org는 유효한 GitHub 조직 또는 사용자 이름이어야 합니다."
+  }
+}
+
+variable "github_org_id" {
+  description = "GitHub OIDC 불변 주체(use_immutable_subject)용 조직 숫자 ID. 비워 두면 이름만 사용합니다."
+  type        = string
+  default     = "371805748"
+
+  validation {
+    condition     = var.github_org_id == "" || can(regex("^[0-9]+$", var.github_org_id))
+    error_message = "github_org_id는 비워 두거나 숫자 ID여야 합니다."
+  }
+
+  validation {
+    condition     = var.github_org == "korus-org" || var.github_org_id != "371805748"
+    error_message = "github_org를 바꿀 때는 새 조직의 github_org_id(또는 빈 문자열)도 함께 지정해야 합니다."
+  }
+}
+
+variable "github_infra_repo" {
+  description = "인프라 Terraform 워크플로가 실행되는 GitHub 저장소 이름"
+  type        = string
+  default     = "korus-infra"
+
+  validation {
+    condition     = can(regex("^[A-Za-z0-9._-]+$", var.github_infra_repo)) && !contains([".", ".."], var.github_infra_repo)
+    error_message = "github_infra_repo는 유효한 GitHub 저장소 이름이어야 합니다."
+  }
+}
+
+variable "github_infra_repo_id" {
+  description = "korus-infra 저장소의 숫자 ID (use_immutable_subject용, 비워 두면 이름만 사용)"
+  type        = string
+  default     = "1505512580"
+
+  validation {
+    condition     = var.github_infra_repo_id == "" || can(regex("^[0-9]+$", var.github_infra_repo_id))
+    error_message = "github_infra_repo_id는 비워 두거나 숫자 ID여야 합니다."
+  }
+
+  validation {
+    condition     = var.github_infra_repo == "korus-infra" || var.github_infra_repo_id != "1505512580"
+    error_message = "github_infra_repo를 바꿀 때는 새 저장소의 github_infra_repo_id(또는 빈 문자열)도 함께 지정해야 합니다."
+  }
+}
+
+variable "github_backend_repo" {
+  description = "백엔드 이미지 빌드·배포 워크플로가 실행되는 GitHub 저장소 이름"
+  type        = string
+  default     = "korus-backend"
+
+  validation {
+    condition     = can(regex("^[A-Za-z0-9._-]+$", var.github_backend_repo)) && !contains([".", ".."], var.github_backend_repo)
+    error_message = "github_backend_repo는 유효한 GitHub 저장소 이름이어야 합니다."
+  }
+}
+
+variable "github_backend_repo_id" {
+  description = "korus-backend 저장소의 숫자 ID (use_immutable_subject용, 비워 두면 이름만 사용)"
+  type        = string
+  default     = "1505523827"
+
+  validation {
+    condition     = var.github_backend_repo_id == "" || can(regex("^[0-9]+$", var.github_backend_repo_id))
+    error_message = "github_backend_repo_id는 비워 두거나 숫자 ID여야 합니다."
+  }
+
+  validation {
+    condition     = var.github_backend_repo == "korus-backend" || var.github_backend_repo_id != "1505523827"
+    error_message = "github_backend_repo를 바꿀 때는 새 저장소의 github_backend_repo_id(또는 빈 문자열)도 함께 지정해야 합니다."
+  }
+}
+
+variable "tfstate_bucket_name" {
+  description = "원격 Terraform State S3 버킷 이름 (비워 두면 bootstrap 기본 이름 <project>-tfstate-<계정ID>-<리전> 사용)"
+  type        = string
+  default     = ""
+
+  validation {
+    condition     = var.tfstate_bucket_name == "" || can(regex("^[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]$", var.tfstate_bucket_name))
+    error_message = "tfstate_bucket_name은 비워 두거나 유효한 S3 버킷 이름이어야 합니다."
+  }
+}
+
+variable "github_oidc_provider_arn" {
+  description = "GitHub Actions OIDC Provider ARN (비워 두면 현재 계정의 표준 GitHub OIDC Provider ARN 사용)"
+  type        = string
+  default     = ""
+
+  validation {
+    condition     = var.github_oidc_provider_arn == "" || can(regex("^arn:aws:iam::[0-9]{12}:oidc-provider/token\\.actions\\.githubusercontent\\.com$", var.github_oidc_provider_arn))
+    error_message = "github_oidc_provider_arn은 비워 두거나 GitHub OIDC Provider ARN 형식이어야 합니다."
+  }
+}
