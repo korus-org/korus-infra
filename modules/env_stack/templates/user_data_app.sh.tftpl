@@ -1,0 +1,84 @@
+#!/usr/bin/env bash
+# 앱 EC2 초기화 스크립트 (INFRA-008)
+# 비밀값은 넣지 않습니다. server-deploy.sh가 실행 시점에 Parameter Store에서 읽어 컨테이너에만 전달합니다.
+set -euo pipefail
+
+# 1. 1 GiB 스왑 파일 (t3.micro 1 GiB 메모리 보조)
+if [[ ! -f /swapfile ]]; then
+  dd if=/dev/zero of=/swapfile bs=1M count=1024 status=none
+  chmod 600 /swapfile
+  mkswap /swapfile >/dev/null
+fi
+swapon /swapfile 2>/dev/null || true
+if ! grep -q '^/swapfile ' /etc/fstab; then
+  echo '/swapfile swap swap defaults 0 0' >> /etc/fstab
+fi
+
+# 2. Docker 설치와 json-file 로그 용량 제한 (Alloy가 *-json.log를 읽으므로 json-file 유지)
+dnf install -y -q docker jq tar gzip
+if ! command -v aws >/dev/null 2>&1; then
+  dnf install -y -q awscli-2
+fi
+
+install -d -m 0755 /etc/docker
+cat <<'EOF' > /etc/docker/daemon.json
+{
+  "log-driver": "json-file",
+  "log-opts": {
+    "max-size": "10m",
+    "max-file": "3"
+  }
+}
+EOF
+
+systemctl enable --now docker
+systemctl enable --now amazon-ssm-agent || true
+
+# 3. Docker Compose CLI 플러그인 고정 버전·체크섬 설치 (AL2023 기본 저장소에는 미포함)
+COMPOSE_VERSION="${docker_compose_version}"
+COMPOSE_SHA256="${docker_compose_sha256}"
+COMPOSE_PATH="/usr/local/lib/docker/cli-plugins/docker-compose"
+install -d -m 0755 /usr/local/lib/docker/cli-plugins
+COMPOSE_TMP="$(mktemp)"
+trap 'rm -f "$${COMPOSE_TMP}"' EXIT
+curl -fsSL --retry 5 --retry-delay 5 --retry-all-errors \
+  "https://github.com/docker/compose/releases/download/$${COMPOSE_VERSION}/docker-compose-linux-x86_64" \
+  -o "$${COMPOSE_TMP}"
+echo "$${COMPOSE_SHA256}  $${COMPOSE_TMP}" | sha256sum -c -
+install -m 0755 "$${COMPOSE_TMP}" "$${COMPOSE_PATH}"
+rm -f "$${COMPOSE_TMP}"
+trap - EXIT
+
+# 4. IMDSv2로 인스턴스 ID를 조회해 비비밀 환경 설정(/etc/korus/server.env) 기록
+IMDS_TOKEN="$(curl -fsS --retry 5 --retry-delay 2 --max-time 5 -X PUT \
+  "http://169.254.169.254/latest/api/token" \
+  -H "X-aws-ec2-metadata-token-ttl-seconds: 60")"
+EC2_INSTANCE_ID="$(curl -fsS --retry 5 --retry-delay 2 --max-time 5 \
+  -H "X-aws-ec2-metadata-token: $${IMDS_TOKEN}" \
+  "http://169.254.169.254/latest/meta-data/instance-id")"
+
+install -d -m 0700 /etc/korus
+umask 077
+cat <<EOF > /etc/korus/server.env
+KORUS_ENV=${environment}
+KORUS_ROLE=app
+AWS_REGION=${aws_region}
+DOMAIN_NAME=${domain_name}
+DEPLOY_BUCKET=${deploy_bucket_name}
+BACKEND_REPOSITORY_URL=${backend_repository_url}
+LOKI_URL=${loki_url}
+UVICORN_TIMEOUT_KEEP_ALIVE=130
+EC2_INSTANCE_ID=$${EC2_INSTANCE_ID}
+EOF
+chmod 600 /etc/korus/server.env
+umask 022
+
+# 5. 배포 스크립트 배치 후 기록된 최신 버전 기동
+# 첫 배포 전(backend_image_digest=not-deployed)에는 이미지를 받지 않고 종료합니다.
+install -d -m 0755 /usr/local/bin
+cat <<'__KORUS_SERVER_DEPLOY_EOF__' > /usr/local/bin/korus-server-deploy.sh
+${server_deploy_script}
+__KORUS_SERVER_DEPLOY_EOF__
+chmod 755 /usr/local/bin/korus-server-deploy.sh
+
+/usr/local/bin/korus-server-deploy.sh deploy

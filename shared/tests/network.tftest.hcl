@@ -56,8 +56,16 @@ run "security_groups" {
   }
 
   assert {
-    condition     = alltrue([for r in values(aws_vpc_security_group_ingress_rule.main) : r.from_port == r.to_port && contains([443, 8000, 3000, 5432], r.from_port)])
+    condition     = alltrue([for r in values(aws_vpc_security_group_ingress_rule.main) : r.from_port == r.to_port && contains([443, 8000, 3000, 3100, 5432], r.from_port)])
     error_message = "SSH(22), Prometheus(9090) 등 허용하지 않은 포트가 열려 있습니다."
+  }
+
+  assert {
+    condition = (
+      [for r in values(local.ingress_rules) : "${r.peer}->${r.group}" if r.port == 3100] == ["app->monitor"] &&
+      [for r in values(local.egress_rules) : "${r.group}->${r.peer}" if r.port == 3100] == ["app->monitor"]
+    )
+    error_message = "Loki(3100)는 앱 서버(sg-app)에서 모니터링 서버(sg-monitor)로만 허용해야 합니다."
   }
 
   assert {
