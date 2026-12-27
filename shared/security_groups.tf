@@ -5,7 +5,7 @@ locals {
   security_groups = {
     alb     = "Public ALB"
     app     = "FastAPI app servers"
-    monitor = "Prometheus and Grafana server"
+    monitor = "Prometheus, Grafana, and Loki server"
     db      = "RDS PostgreSQL"
   }
 
@@ -15,6 +15,7 @@ locals {
     app_from_alb      = { group = "app", port = 8000, peer = "alb", cidr = null }
     app_from_monitor  = { group = "app", port = 8000, peer = "monitor", cidr = null }
     monitor_from_alb  = { group = "monitor", port = 3000, peer = "alb", cidr = null }
+    monitor_from_app  = { group = "monitor", port = 3100, peer = "app", cidr = null }
     db_from_app       = { group = "db", port = 5432, peer = "app", cidr = null }
   }
 
@@ -23,6 +24,7 @@ locals {
     alb_to_app       = { group = "alb", port = 8000, peer = "app", cidr = null }
     alb_to_monitor   = { group = "alb", port = 3000, peer = "monitor", cidr = null }
     app_to_db        = { group = "app", port = 5432, peer = "db", cidr = null }
+    app_to_monitor   = { group = "app", port = 3100, peer = "monitor", cidr = null }
     app_to_https     = { group = "app", port = 443, peer = null, cidr = "0.0.0.0/0" }
     monitor_to_app   = { group = "monitor", port = 8000, peer = "app", cidr = null }
     monitor_to_https = { group = "monitor", port = 443, peer = null, cidr = "0.0.0.0/0" }

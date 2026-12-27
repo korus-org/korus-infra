@@ -29,3 +29,44 @@ output "nat_public_ip" {
   description = "앱 서버가 외부 API를 호출할 때 쓰는 공인 IP. 환경을 다시 만들면 바뀝니다."
   value       = aws_eip.nat.public_ip
 }
+
+output "app_asg_name" {
+  description = "앱 Auto Scaling Group 이름"
+  value       = aws_autoscaling_group.app.name
+}
+
+output "app_role_arn" {
+  description = "앱 EC2 IAM 역할 ARN"
+  value       = aws_iam_role.app.arn
+}
+
+output "monitoring_instance_id" {
+  description = "모니터링 EC2 인스턴스 ID"
+  value       = aws_instance.monitoring.id
+}
+
+output "monitoring_private_ip" {
+  description = "모니터링 EC2 사설 IP (앱 Alloy의 Loki 전송 대상)"
+  value       = aws_instance.monitoring.private_ip
+}
+
+output "monitoring_role_arn" {
+  description = "모니터링 EC2 IAM 역할 ARN"
+  value       = aws_iam_role.monitoring.arn
+}
+
+output "alarm_names" {
+  description = "생성된 CloudWatch 경보 이름 목록"
+  value = compact(concat(
+    [
+      aws_cloudwatch_metric_alarm.app_no_healthy_targets.alarm_name,
+      aws_cloudwatch_metric_alarm.app_unhealthy_targets.alarm_name,
+      aws_cloudwatch_metric_alarm.app_target_5xx.alarm_name,
+      aws_cloudwatch_metric_alarm.monitoring_status_check.alarm_name,
+      aws_cloudwatch_metric_alarm.monitoring_cpu_credit_low.alarm_name,
+    ],
+    aws_cloudwatch_metric_alarm.grafana_unhealthy[*].alarm_name,
+    aws_cloudwatch_metric_alarm.rds_free_storage_low[*].alarm_name,
+    aws_cloudwatch_metric_alarm.rds_cpu_credit_low[*].alarm_name,
+  ))
+}

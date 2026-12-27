@@ -132,3 +132,146 @@ variable "worker_ingress_cidrs" {
   type        = list(string)
   default     = []
 }
+
+# ------------------------------------------------------------------------------
+# 앱 ASG, 모니터링 EC2, 경보 (INFRA-008)
+# ------------------------------------------------------------------------------
+variable "app_subnet_ids" {
+  description = "앱 서브넷 ID (shared의 app_subnet_ids 출력값). 앱 ASG는 모든 서브넷에, 모니터링 서버는 primary_availability_zone의 서브넷에 둡니다."
+  type        = map(string)
+
+  validation {
+    condition     = length(var.app_subnet_ids) >= 2
+    error_message = "앱 ASG에는 서로 다른 가용 영역의 앱 서브넷이 2개 이상 필요합니다."
+  }
+
+  validation {
+    condition     = contains(keys(var.app_subnet_ids), substr(var.primary_availability_zone, -1, 1))
+    error_message = "primary_availability_zone에 해당하는 앱 서브넷이 없습니다."
+  }
+}
+
+variable "app_security_group_id" {
+  description = "앱 EC2에 붙일 보안 그룹 ID (shared의 security_group_ids[\"app\"])"
+  type        = string
+}
+
+variable "monitor_security_group_id" {
+  description = "모니터링 EC2에 붙일 보안 그룹 ID (shared의 security_group_ids[\"monitor\"])"
+  type        = string
+}
+
+variable "deploy_bucket_name" {
+  description = "배포 번들 S3 버킷 이름 (shared의 deploy_bucket_name 출력값)"
+  type        = string
+}
+
+variable "docs_bucket_name" {
+  description = "RAG 문서 S3 버킷 이름 (shared의 docs_bucket_name 출력값)"
+  type        = string
+}
+
+variable "backend_repository_url" {
+  description = "백엔드 ECR 저장소 주소 (shared의 backend_repository_url 출력값)"
+  type        = string
+
+  validation {
+    condition     = can(regex("^[0-9]{12}\\.dkr\\.ecr\\.[a-z0-9-]+\\.amazonaws\\.com/[a-z0-9._/-]+$", var.backend_repository_url))
+    error_message = "backend_repository_url은 <계정ID>.dkr.ecr.<리전>.amazonaws.com/<저장소> 형식이어야 합니다."
+  }
+}
+
+variable "log_group_names" {
+  description = "역할별 CloudWatch 로그 그룹 이름 맵 (shared의 log_group_names 출력값)"
+  type        = map(string)
+
+  validation {
+    condition = !contains(["dev", "demo"], var.environment) || alltrue([
+      for role in ["app", "monitoring"] : contains(keys(var.log_group_names), "${var.environment}/${role}")
+    ])
+    error_message = "log_group_names에는 현재 환경의 app과 monitoring 키가 모두 있어야 합니다."
+  }
+}
+
+variable "alerts_topic_arn" {
+  description = "CloudWatch 경보를 보낼 SNS 토픽 ARN (shared의 alerts_topic_arn 출력값)"
+  type        = string
+}
+
+variable "ami_id" {
+  description = "고정할 Amazon Linux 2023 x86_64 AMI ID. 비워 두면 현재 리전의 최신 AL2023 x86_64 AMI를 SSM 공개 파라미터에서 조회합니다."
+  type        = string
+  default     = null
+
+  validation {
+    condition     = var.ami_id == null || can(regex("^ami-[0-9a-f]{8,17}$", var.ami_id))
+    error_message = "ami_id는 null이거나 ami-로 시작하는 유효한 AMI ID여야 합니다."
+  }
+}
+
+variable "app_instance_type" {
+  description = "앱 EC2 인스턴스 타입"
+  type        = string
+  default     = "t3.micro"
+}
+
+variable "monitoring_instance_type" {
+  description = "모니터링 EC2 인스턴스 타입 (Prometheus + Grafana + Loki용 2 GiB RAM)"
+  type        = string
+  default     = "t3.small"
+}
+
+variable "app_min_size" {
+  description = "앱 ASG 최소 인스턴스 수"
+  type        = number
+  default     = 1
+
+  validation {
+    condition     = var.app_min_size >= 1 && var.app_min_size == floor(var.app_min_size)
+    error_message = "app_min_size는 1 이상의 정수여야 합니다."
+  }
+}
+
+variable "app_desired_capacity" {
+  description = "앱 ASG 희망 인스턴스 수"
+  type        = number
+  default     = 1
+
+  validation {
+    condition     = var.app_desired_capacity >= var.app_min_size && var.app_desired_capacity == floor(var.app_desired_capacity)
+    error_message = "app_desired_capacity는 app_min_size 이상의 정수여야 합니다."
+  }
+}
+
+variable "app_max_size" {
+  description = "앱 ASG 최대 인스턴스 수"
+  type        = number
+  default     = 3
+
+  validation {
+    condition     = var.app_max_size >= var.app_desired_capacity && var.app_max_size == floor(var.app_max_size)
+    error_message = "app_max_size는 app_desired_capacity 이상의 정수여야 합니다."
+  }
+}
+
+variable "docker_compose_version" {
+  description = "EC2에 설치할 Docker Compose CLI 플러그인 고정 버전"
+  type        = string
+  default     = "v5.8.1"
+
+  validation {
+    condition     = can(regex("^v[0-9]+\\.[0-9]+\\.[0-9]+$", var.docker_compose_version))
+    error_message = "docker_compose_version은 v5.8.1 형식이어야 합니다."
+  }
+}
+
+variable "docker_compose_sha256" {
+  description = "docker-compose-linux-x86_64 실행 파일의 고정 SHA-256 체크섬"
+  type        = string
+  default     = "cf2713394ca63900da5d00e0be12045634cea93a504e1ab2f2ae24eed7f2d359"
+
+  validation {
+    condition     = can(regex("^[0-9a-f]{64}$", var.docker_compose_sha256))
+    error_message = "docker_compose_sha256은 64자리 소문자 16진수여야 합니다."
+  }
+}

@@ -17,13 +17,54 @@ variables {
   primary_availability_zone = "ap-southeast-2a"
 
   # 아래는 RDS와 관계없지만 모듈의 필수 변수라서 넣습니다.
-  vpc_id                = "vpc-00000000000000000"
-  public_subnet_ids     = { a = "subnet-0000000000000001a", c = "subnet-0000000000000001c" }
-  app_route_table_ids   = { a = "rtb-0000000000000000a", c = "rtb-0000000000000000c" }
-  alb_security_group_id = "sg-0000000000000000a"
-  domain_name           = "example.com"
-  route53_zone_id       = "Z0000000000000000000"
-  acm_certificate_arn   = "arn:aws:acm:ap-southeast-2:123456789012:certificate/00000000-0000-0000-0000-000000000000"
+  vpc_id                    = "vpc-00000000000000000"
+  public_subnet_ids         = { a = "subnet-0000000000000001a", c = "subnet-0000000000000001c" }
+  app_subnet_ids            = { a = "subnet-0000000000000002a", c = "subnet-0000000000000002c" }
+  app_route_table_ids       = { a = "rtb-0000000000000000a", c = "rtb-0000000000000000c" }
+  alb_security_group_id     = "sg-0000000000000000a"
+  app_security_group_id     = "sg-0000000000000000b"
+  monitor_security_group_id = "sg-0000000000000000c"
+  deploy_bucket_name        = "korus-deploy-123456789012-ap-southeast-2"
+  docs_bucket_name          = "korus-docs-123456789012-ap-southeast-2"
+  backend_repository_url    = "123456789012.dkr.ecr.ap-southeast-2.amazonaws.com/korus-backend"
+  log_group_names = {
+    "dev/app"         = "/korus/dev/app"
+    "dev/monitoring"  = "/korus/dev/monitoring"
+    "demo/app"        = "/korus/demo/app"
+    "demo/monitoring" = "/korus/demo/monitoring"
+  }
+  alerts_topic_arn    = "arn:aws:sns:ap-southeast-2:123456789012:korus-alerts"
+  domain_name         = "example.com"
+  route53_zone_id     = "Z0000000000000000000"
+  acm_certificate_arn = "arn:aws:acm:ap-southeast-2:123456789012:certificate/00000000-0000-0000-0000-000000000000"
+}
+
+override_data {
+  target = data.aws_caller_identity.current
+  values = { account_id = "123456789012" }
+}
+
+override_data {
+  target = data.aws_ssm_parameter.al2023_ami
+  values = { value = "ami-0123456789abcdef0" }
+}
+
+override_resource {
+  target          = aws_instance.monitoring
+  override_during = plan
+  values = {
+    id         = "i-00000000000000001"
+    private_ip = "10.42.10.10"
+  }
+}
+
+override_resource {
+  target          = aws_launch_template.app
+  override_during = plan
+  values = {
+    id             = "lt-00000000000000001"
+    latest_version = 1
+  }
 }
 
 run "rds_is_off_by_default" {
