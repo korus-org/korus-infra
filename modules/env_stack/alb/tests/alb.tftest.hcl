@@ -11,41 +11,20 @@ provider "aws" {
 }
 
 variables {
-  environment               = "dev"
-  db_subnet_ids             = { a = "subnet-0000000000000000a", c = "subnet-0000000000000000c" }
-  db_security_group_id      = "sg-0000000000000000d"
-  primary_availability_zone = "ap-southeast-2a"
-
-  vpc_id                    = "vpc-00000000000000000"
-  public_subnet_ids         = { a = "subnet-0000000000000001a", c = "subnet-0000000000000001c" }
-  app_subnet_ids            = { a = "subnet-0000000000000002a", c = "subnet-0000000000000002c" }
-  app_route_table_ids       = { a = "rtb-0000000000000000a", c = "rtb-0000000000000000c" }
-  alb_security_group_id     = "sg-0000000000000000a"
-  app_security_group_id     = "sg-0000000000000000b"
-  monitor_security_group_id = "sg-0000000000000000c"
-  deploy_bucket_name        = "korus-deploy-123456789012-ap-southeast-2"
-  docs_bucket_name          = "korus-docs-123456789012-ap-southeast-2"
-  backend_repository_url    = "123456789012.dkr.ecr.ap-southeast-2.amazonaws.com/korus-backend"
-  log_group_names = {
-    "dev/app"         = "/korus/dev/app"
-    "dev/monitoring"  = "/korus/dev/monitoring"
-    "demo/app"        = "/korus/demo/app"
-    "demo/monitoring" = "/korus/demo/monitoring"
-  }
-  alerts_topic_arn    = "arn:aws:sns:ap-southeast-2:123456789012:korus-alerts"
+  name_prefix         = "korus-dev"
+  vpc_id              = "vpc-00000000000000000"
+  public_subnet_ids   = { a = "subnet-0000000000000001a", c = "subnet-0000000000000001c" }
+  security_group_id   = "sg-0000000000000000a"
   domain_name         = "example.com"
   route53_zone_id     = "Z0000000000000000000"
   acm_certificate_arn = "arn:aws:acm:ap-southeast-2:123456789012:certificate/00000000-0000-0000-0000-000000000000"
-}
 
-override_data {
-  target = data.aws_caller_identity.current
-  values = { account_id = "123456789012" }
-}
-
-override_data {
-  target = data.aws_ssm_parameter.al2023_ami
-  values = { value = "ami-0123456789abcdef0" }
+  # env_stack의 기본값과 같습니다.
+  enable_monitor_ingress  = true
+  enable_worker_mtls      = false
+  worker_ca_bundle_bucket = null
+  worker_ca_bundle_key    = null
+  worker_ingress_cidrs    = []
 }
 
 # AWS가 만든 뒤에야 정해지는 값을 미리 채워, 규칙이 어느 대상과 연결되는지 plan에서 비교합니다.
@@ -77,24 +56,6 @@ override_resource {
 }
 
 override_resource {
-  target          = aws_instance.monitoring
-  override_during = plan
-  values = {
-    id         = "i-00000000000000001"
-    private_ip = "10.42.10.10"
-  }
-}
-
-override_resource {
-  target          = aws_launch_template.app
-  override_during = plan
-  values = {
-    id             = "lt-00000000000000001"
-    latest_version = 1
-  }
-}
-
-override_resource {
   target          = aws_lb_listener.https
   override_during = plan
   values          = { arn = "arn:aws:elasticloadbalancing:ap-southeast-2:123456789012:listener/app/korus-dev/3333333333333333/4444444444444444" }
@@ -110,31 +71,6 @@ override_resource {
   target          = aws_lb_trust_store.worker
   override_during = plan
   values          = { arn = "arn:aws:elasticloadbalancing:ap-southeast-2:123456789012:truststore/worker/6666666666666666" }
-}
-
-override_resource {
-  target          = aws_nat_gateway.main
-  override_during = plan
-  values          = { id = "nat-00000000000000000" }
-}
-
-run "nat_routes" {
-  command = plan
-
-  assert {
-    condition     = aws_nat_gateway.main.subnet_id == "subnet-0000000000000001a"
-    error_message = "NAT Gateway는 기본 가용 영역의 퍼블릭 서브넷에 있어야 합니다."
-  }
-
-  assert {
-    condition = {
-      for k, r in aws_route.app_to_internet : k => [r.route_table_id, r.destination_cidr_block, r.nat_gateway_id]
-      } == {
-      a = ["rtb-0000000000000000a", "0.0.0.0/0", "nat-00000000000000000"]
-      c = ["rtb-0000000000000000c", "0.0.0.0/0", "nat-00000000000000000"]
-    }
-    error_message = "앱 라우팅 테이블 2개의 기본 경로가 모두 NAT Gateway를 향해야 합니다."
-  }
 }
 
 run "alb_and_target_groups" {
@@ -270,34 +206,4 @@ run "worker_requires_client_certificate" {
     condition     = !anytrue([for p in local.api_paths : startswith(p, "/worker") || p == "/*" || p == "*"])
     error_message = "사용자용 443에서 워커 경로를 받으면 안 됩니다."
   }
-}
-
-run "worker_needs_ca_and_source" {
-  command = plan
-
-  variables {
-    enable_worker_mtls = true
-  }
-
-  expect_failures = [var.enable_worker_mtls]
-}
-
-run "rejects_url_as_domain" {
-  command = plan
-
-  variables {
-    domain_name = "https://example.com/"
-  }
-
-  expect_failures = [var.domain_name]
-}
-
-run "rejects_unknown_primary_zone" {
-  command = plan
-
-  variables {
-    primary_availability_zone = "ap-southeast-2b"
-  }
-
-  expect_failures = [var.public_subnet_ids, var.app_subnet_ids]
 }

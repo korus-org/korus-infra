@@ -81,9 +81,9 @@ flowchart TD
 
 | 코드 | 상태 | 담당 작업과 주요 산출물 | 완료 기준 |
 | --- | --- | --- | --- |
-| `INFRA-006` | 검증 대기 | **환경 모듈 — NAT · ALB(`api`·`monitor` 호스트 라우팅) · Alias** · `modules/env_stack/variables.tf`, `nat.tf`, `alb.tf`, `outputs.tf`, `tests/edge.tftest.hcl` | AZ A 퍼블릭 NAT Gateway + EIP 및 앱 라우팅 테이블 기본 경로, 2 AZ 퍼블릭 ALB(`sg-alb`), 단일 HTTPS 443 리스너의 호스트 기반 라우팅을 구성한다 — ① `api.<도메인>`: 허용한 경로(`/health`, `/health/db`, `/api/*`)만 `tg-app`(HTTP 8000, 헬스체크 `/health`)으로 전달하고 `/metrics`는 모든 호스트에서 `403` 차단, ② `monitor.<도메인>`(`enable_monitor_ingress = true` 기본값): `tg-grafana`(HTTP 3000, 헬스체크 `/api/health`)로 전달, ③ 미지정 호스트와 경로는 `404` 반환(추후 워커 mTLS 8443은 `enable_worker_mtls = false` 토글로 준비). Route 53 `api`·`monitor` Alias와 EIP·NAT 경로가 모듈 삭제 시 함께 제거된다. |
-| `INFRA-007` | 검증 대기 | **환경 모듈 — 격리 RDS 코드 작성(`enable_rds = false` 기본)** · `modules/env_stack/rds.tf`, `variables.tf`, `outputs.tf`, `versions.tf`, `tests/rds.tftest.hcl` | `count = var.enable_rds ? 1 : 0`(기본값 `false`) 조건으로 `db.t4g.micro` Single-AZ PostgreSQL 16(암호화 gp3 20GB, `sg-db`, `publicly_accessible = false`, `rds.force_ssl = 1`, `manage_master_user_password = true`, `dev`/`demo` 삭제 보호·백업 분기)을 구현한다. `enable_rds = false`와 `true` 양쪽 모두 `terraform validate` 및 `plan` 검증을 통과해 추후 변수 1줄로 즉시 DB를 켤 수 있다. |
-| `INFRA-008` | 검증 대기 | **환경 모듈 — 앱 ASG(`FastAPI + Alloy`), 모니터링 EC2(`t3.small` · `Prometheus + Grafana + Loki`)와 경보** · `modules/env_stack/compute.tf`, `monitoring.tf`, `templates/user_data_app.sh.tftpl`, `templates/user_data_monitoring.sh.tftpl`, `alarms.tf` | **공통**: AL2023 x86_64에 1 GiB 스왑 파일, 암호화 gp3 루트 볼륨(앱 8GB · 모니터링 16GB, 종료 시 삭제), `Docker`와 `Docker Compose`(버전·체크섬 고정 설치), Docker 로그 용량 제한, `cpu_credits = "standard"`, 공인 IP 없음, IMDSv2(`hop_limit = 2`)를 적용한다. **앱(`t3.micro`)**: Launch Template과 ASG(`1·1·3`)를 만들고 **`tg-app`만 연결**한다. `Project=korus`·`Role=app` 태그를 전파하고 부팅 시 `FastAPI`와 Docker stdout JSON 로그를 모니터링 서버 `:3100`으로 밀어 넣는 `Alloy`를 함께 기동한다. **모니터링(`t3.small`, 2 GiB RAM)**: ASG 밖의 EC2 1대(`sg-monitor`, AZ A, `Role=monitoring` 태그)를 `tg-grafana`에 등록하고 `Prometheus`·`Grafana`·`Loki`(7일 보관)를 기동한다(`sg-app → sg-monitor` TCP 3100 허용). 전용 IAM 역할에 `ec2:DescribeInstances`와 `grafana_admin_password`·`discord_webhook_url` 읽기를 허용하고 앱 역할에는 이를 차단한다. **경보**: `tg-app`·`tg-grafana` 비정상 대상을 포함한 CloudWatch 경보(`enable_rds` 조건부 포함)를 SNS에 연결한다. |
+| `INFRA-006` | 검증 대기 | **환경 모듈 — NAT · ALB(`api`·`monitor` 호스트 라우팅) · Alias** · `modules/env_stack/nat/`, `modules/env_stack/alb/` | AZ A 퍼블릭 NAT Gateway + EIP 및 앱 라우팅 테이블 기본 경로, 2 AZ 퍼블릭 ALB(`sg-alb`), 단일 HTTPS 443 리스너의 호스트 기반 라우팅을 구성한다 — ① `api.<도메인>`: 허용한 경로(`/health`, `/health/db`, `/api/*`)만 `tg-app`(HTTP 8000, 헬스체크 `/health`)으로 전달하고 `/metrics`는 모든 호스트에서 `403` 차단, ② `monitor.<도메인>`(`enable_monitor_ingress = true` 기본값): `tg-grafana`(HTTP 3000, 헬스체크 `/api/health`)로 전달, ③ 미지정 호스트와 경로는 `404` 반환(추후 워커 mTLS 8443은 `enable_worker_mtls = false` 토글로 준비). Route 53 `api`·`monitor` Alias와 EIP·NAT 경로가 모듈 삭제 시 함께 제거된다. |
+| `INFRA-007` | 검증 대기 | **환경 모듈 — 격리 RDS 코드 작성(`enable_rds = false` 기본)** · `modules/env_stack/rds/` | `count = var.enable_rds ? 1 : 0`(기본값 `false`) 조건으로 `db.t4g.micro` Single-AZ PostgreSQL 16(암호화 gp3 20GB, `sg-db`, `publicly_accessible = false`, `rds.force_ssl = 1`, `manage_master_user_password = true`, `dev`/`demo` 삭제 보호·백업 분기)을 구현한다. `enable_rds = false`와 `true` 양쪽 모두 `terraform validate` 및 `plan` 검증을 통과해 추후 변수 1줄로 즉시 DB를 켤 수 있다. |
+| `INFRA-008` | 검증 대기 | **환경 모듈 — 앱 ASG(`FastAPI + Alloy`), 모니터링 EC2(`t3.small` · `Prometheus + Grafana + Loki`)와 경보** · `modules/env_stack/app/`, `modules/env_stack/monitoring/`, `modules/env_stack/rds/alarms.tf` | **공통**: AL2023 x86_64에 1 GiB 스왑 파일, 암호화 gp3 루트 볼륨(앱 8GB · 모니터링 16GB, 종료 시 삭제), `Docker`와 `Docker Compose`(버전·체크섬 고정 설치), Docker 로그 용량 제한, `cpu_credits = "standard"`, 공인 IP 없음, IMDSv2(`hop_limit = 2`)를 적용한다. **앱(`t3.micro`)**: Launch Template과 ASG(`1·1·3`)를 만들고 **`tg-app`만 연결**한다. `Project=korus`·`Role=app` 태그를 전파하고 부팅 시 `FastAPI`와 Docker stdout JSON 로그를 모니터링 서버 `:3100`으로 밀어 넣는 `Alloy`를 함께 기동한다. **모니터링(`t3.small`, 2 GiB RAM)**: ASG 밖의 EC2 1대(`sg-monitor`, AZ A, `Role=monitoring` 태그)를 `tg-grafana`에 등록하고 `Prometheus`·`Grafana`·`Loki`(7일 보관)를 기동한다(`sg-app → sg-monitor` TCP 3100 허용). 전용 IAM 역할에 `ec2:DescribeInstances`와 `grafana_admin_password`·`discord_webhook_url` 읽기를 허용하고 앱 역할에는 이를 차단한다. **경보**: `tg-app`·`tg-grafana` 비정상 대상을 포함한 CloudWatch 경보(`enable_rds` 조건부 포함)를 SNS에 연결한다. |
 | `INFRA-009` | 대기 | **`dev/`·`demo/` 상태 분리와 일일 생성·삭제 워크플로** · `dev/*`, `demo/*`, `.github/workflows/dev-env.yml`, `.github/workflows/demo-deploy.yml`, `scripts/check-leftovers.sh` | `dev/`와 `demo/`가 별도 S3 state 키와 GitHub Environment로 분리되고 동시 가동 방지 점검과 `concurrency` 직렬화가 적용된다. `enable_rds = false` 기본값으로 `dev/` 일일 생성·삭제가 빠르게 완료되며, `plan -destroy`에 `shared/`·`bootstrap/`·`demo/` 자원이 0건이고 삭제 후 `check-leftovers.sh`에서 시간당 과금 잔여 자원이 0개로 확인된다. |
 
 ---
@@ -219,7 +219,7 @@ AWS 로그인이 필요 없는 검사를 [terraform-ci.yml](../.github/workflows
 - 다음 작업자가 알아야 할 점:
   - 두 저장소는 GitHub OIDC 불변 주체(`use_immutable_subject = true`)가 켜져 있어 `gh api repos/korus-org/<저장소>/actions/oidc/customization/sub`로 확인한 `sub_claim_prefix`를 기본값으로 반영했다. 저장소를 다른 조직으로 옮길 때는 `github_org`와 함께 `github_org_id`·`github_infra_repo_id`·`github_backend_repo_id`도 갱신한다.
   - 최초 `shared/` 수동 적용 뒤 출력된 `ci_role_arns`를 [shared/README.md](../shared/README.md#5-github-actions-연동-infra-005) 절차대로 GitHub에 등록한다. **`shared`·`dev`·`demo` GitHub Environment는 반드시 배포 브랜치를 `main`으로만 제한**하고 `shared`·`demo`에는 승인자를 지정한다.
-  - `INFRA-009`: `dev/`와 `demo/`의 `provider "aws"` `default_tags`에 `Project = var.project`와 `Environment = "dev"|"demo"`를 반드시 넣는다(`INFRA-008`의 Launch Template과 `nat.tf`의 NAT·EIP 격리에 필요). `dev-env.yml`은 `environment: dev`, `demo-deploy.yml`은 `environment: demo`에서 각 환경의 `AWS_ROLE_ARN`으로 로그인한다.
+  - `INFRA-009`: `dev/`와 `demo/`의 `provider "aws"` `default_tags`에 `Project = var.project`와 `Environment = "dev"|"demo"`를 반드시 넣는다(`INFRA-008`의 Launch Template과 `nat/main.tf`의 NAT·EIP 격리에 필요). `dev-env.yml`은 `environment: dev`, `demo-deploy.yml`은 `environment: demo`에서 각 환경의 `AWS_ROLE_ARN`으로 로그인한다.
   - `INFRA-011`: `korus-backend`의 `deploy.yml`(#61)이 요구하는 `use_immutable_subject` `sub`와 `ecr:DescribeImages` 권한을 `korus-backend-deploy`에 반영했다.
 
 ### INFRA-006 환경 모듈 NAT·ALB (`modules/env_stack/`)
@@ -243,10 +243,10 @@ AWS 로그인이 필요 없는 검사를 [terraform-ci.yml](../.github/workflows
   - `INFRA-008`은 앱 ASG를 `aws_lb_target_group.app`에, 모니터링 서버를 `aws_lb_target_group.grafana`에 연결한다. `enable_monitor_ingress = false`이면 `tg-grafana`의 상태 검사도 멈추므로 비정상 대상 경보를 함께 끈다.
   - `INFRA-008`과 `INFRA-010`은 앱 컨테이너에 `UVICORN_TIMEOUT_KEEP_ALIVE=130`을 설정한다. Uvicorn은 기본 5초 뒤 유휴 연결을 끊는데, [ALB의 유휴 시간(120초)보다 길어야](https://repost.aws/knowledge-center/elb-fix-high-latency-on-alb) 간헐적인 502를 피할 수 있다.
   - 모니터링 서버의 Grafana에는 `GF_METRICS_ENABLED=false`를 설정한다(`korus-backend`의 `monitoring/compose.server.yaml`). Grafana 13.4.1에서 설정 전에는 `/metrics`와 `/%6Detrics`가 모두 지표를 돌려줬고, 설정 후에는 로그인으로 보냈다. Prometheus는 Grafana 지표를 수집하지 않아 영향이 없다.
-  - 앱에 `/api/` 밖의 공개 경로를 추가하면 `alb.tf`의 `api_paths`에도 적는다. ALB 제한 때문에 규칙 하나에 경로는 4개까지다. FastAPI의 `/docs`와 `/openapi.json`은 외부에서 `404`다.
+  - 앱에 `/api/` 밖의 공개 경로를 추가하면 `alb/main.tf`의 `api_paths`에도 적는다. ALB 제한 때문에 규칙 하나에 경로는 4개까지다. FastAPI의 `/docs`와 `/openapi.json`은 외부에서 `404`다.
   - 워커 API는 `/worker/` 아래에 만든다. `/api/` 아래에 두면 인증서 없이 443으로 호출할 수 있다. 8443 인바운드 규칙은 `shared/`의 규칙 표가 아니라 이 모듈에 있고 `worker_ingress_cidrs`에 적은 주소에만 열린다.
   - 기본 경로와 Alias는 `dev`와 `demo`가 같은 것을 쓴다. 한쪽이 켜진 상태에서 다른 쪽을 만들면 `apply`가 중간에 실패하므로 `INFRA-009`에서 먼저 점검한다.
-  - `count`나 `for_each`로 꺼 둔 리소스를 추가하면 `scripts/iac-scan.sh`의 `TF_VAR_`에도 넣는다. 공개 ALB 지적(`AWS-0053`)은 의도한 것이라 `alb.tf`에서 예외 처리했다.
+  - `count`나 `for_each`로 꺼 둔 리소스를 추가하면 `scripts/iac-scan.sh`의 `TF_VAR_`에도 넣는다. 공개 ALB 지적(`AWS-0053`)은 의도한 것이라 `alb/main.tf`에서 예외 처리했다.
 
 ### INFRA-007 환경 모듈 RDS (`modules/env_stack/`)
 
@@ -275,11 +275,11 @@ AWS 로그인이 필요 없는 검사를 [terraform-ci.yml](../.github/workflows
 
 | 구분 | 구성 |
 | --- | --- |
-| 앱 서버 (`compute.tf`) | AL2023 x86_64 `t3.micro`, 8GB 암호화 gp3, 1 GiB 스왑, `cpu_credits = "standard"`, IMDSv2(`hop_limit = 2`), 공인 IP 없음, 숫자 Launch Template 버전 고정, `tg-app`만 연결, `Project`·`Environment`·`Role`·`Name` 태그 전파 |
-| 모니터링 서버 (`monitoring.tf`) | AL2023 x86_64 `t3.small`(AZ A), 16GB 암호화 gp3, 1 GiB 스왑, `cpu_credits = "standard"`, IMDSv2(`hop_limit = 2`), 공인 IP 없음, `tg-grafana`(3000) 등록 |
-| 부팅 스크립트 (`templates/`) | Docker(`json-file` 10m×3) + Docker Compose `v5.8.1`(SHA-256 고정) 설치, IMDSv2로 `EC2_INSTANCE_ID` 조회, `/etc/korus/server.env`(0600, 비비밀) 기록 후 내장 `server-deploy.sh deploy` 실행(`base64gzip` 7.6KB / 7.5KB) |
-| IAM 분리 | 공통 `AmazonSSMManagedInstanceCore`. 앱은 `/korus/<환경>/app/*`·`backend_image_digest`·ECR·`<환경>/app/*` 번들·문서 버킷·앱 로그 그룹만 허용(DB 마스터 시크릿·Grafana 비밀값·`ec2:DescribeInstances` 차단). 모니터링은 `ec2:DescribeInstances`·`grafana_admin_password`·`discord_webhook_url`·`<환경>/monitoring/*` 번들·모니터링 로그 그룹만 허용 |
-| 경보 (`alarms.tf`) | `tg-app`(정상 0개 `breaching`·비정상·5xx), 모니터링 EC2 `StatusCheckFailed`(`breaching`)·CPU 크레딧, `tg-grafana` 정상 0개(`breaching`, `enable_monitor_ingress = false`이면 비활성), `enable_rds = true`일 때 RDS 여유 공간·CPU 크레딧 → 공용 SNS 토픽 |
+| 앱 서버 (`app/main.tf`) | AL2023 x86_64 `t3.micro`, 8GB 암호화 gp3, 1 GiB 스왑, `cpu_credits = "standard"`, IMDSv2(`hop_limit = 2`), 공인 IP 없음, 숫자 Launch Template 버전 고정, `tg-app`만 연결, `Project`·`Environment`·`Role`·`Name` 태그 전파 |
+| 모니터링 서버 (`monitoring/main.tf`) | AL2023 x86_64 `t3.small`(AZ A), 16GB 암호화 gp3, 1 GiB 스왑, `cpu_credits = "standard"`, IMDSv2(`hop_limit = 2`), 공인 IP 없음, `tg-grafana`(3000) 등록 |
+| 부팅 스크립트 (`app/templates/`, `monitoring/templates/`) | Docker(`json-file` 10m×3) + Docker Compose `v5.8.1`(SHA-256 고정) 설치, IMDSv2로 `EC2_INSTANCE_ID` 조회, `/etc/korus/server.env`(0600, 비비밀) 기록 후 내장 `server-deploy.sh deploy` 실행(`base64gzip` 7.6KB / 7.5KB) |
+| IAM 분리 (`app/iam.tf`, `monitoring/iam.tf`) | 공통 `AmazonSSMManagedInstanceCore`. 앱은 `/korus/<환경>/app/*`·`backend_image_digest`·ECR·`<환경>/app/*` 번들·문서 버킷·앱 로그 그룹만 허용(DB 마스터 시크릿·Grafana 비밀값·`ec2:DescribeInstances` 차단). 모니터링은 `ec2:DescribeInstances`·`grafana_admin_password`·`discord_webhook_url`·`<환경>/monitoring/*` 번들·모니터링 로그 그룹만 허용 |
+| 경보 (`app/`, `monitoring/`, `rds/`의 `alarms.tf`) | `tg-app`(정상 0개 `breaching`·비정상·5xx), 모니터링 EC2 `StatusCheckFailed`(`breaching`)·CPU 크레딧, `tg-grafana` 정상 0개(`breaching`, `enable_monitor_ingress = false`이면 비활성), `enable_rds = true`일 때 RDS 여유 공간·CPU 크레딧 → 공용 SNS 토픽 |
 
 - 검증 결과 (`Terraform v1.17.3`, `hashicorp/aws v6.75.0`, AWS 접속 없음):
   - `terraform fmt -check -recursive`, `terraform validate`, `./scripts/iac-scan.sh`(TFLint 0건, Trivy HIGH/CRITICAL 0건), `./scripts/tests/deploy-test.sh`: 통과
@@ -293,6 +293,7 @@ AWS 로그인이 필요 없는 검사를 [terraform-ci.yml](../.github/workflows
   - 환경을 처음 만들기 전에 `korus-backend` 배포를 한 번 실행해 `current.tar.gz`와 `backend_image_digest`를 기록하고, `grafana_admin_password`·`discord_webhook_url`을 CLI로 넣는다.
   - T3/T4g는 최초 생성 시 `CPUCreditBalance`가 0에서 시작하므로 첫 `dev/` 기동 시 부팅 직후 15분 동안 CPU 크레딧 경보 임계값(현재 5)이 오탐을 내지 않는지 확인한다.
   - `dev/` 삭제 시 모니터링 서버보다 앱 서버가 먼저 내려가면 Grafana 디스코드 알림이 올 수 있으므로 `INFRA-009`에서 삭제 순서를 함께 확인한다(이슈 #31).
+  - `env_stack/`은 `nat/`, `alb/`, `rds/`, `app/`, `monitoring/` 하위 모듈을 연결만 한다(이슈 #56). `dev/`와 `demo/`는 하위 모듈이 아니라 `env_stack/`을 호출한다. 서버가 NAT 경로보다 먼저 뜨지 않게 하는 순서는 `nat_route_ids`로 정하므로 `module` 단위 `depends_on`은 걸지 않는다.
 
 ### INFRA-010 SSM 배포·롤백 스크립트 (`scripts/`)
 

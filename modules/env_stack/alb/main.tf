@@ -22,10 +22,10 @@ locals {
 # 사용자가 접속하는 공개 ALB라 인터넷에 열어 둡니다. 들어오는 포트는 보안 그룹이 제한합니다.
 #trivy:ignore:AWS-0053
 resource "aws_lb" "main" {
-  name               = local.name_prefix
+  name               = var.name_prefix
   load_balancer_type = "application"
   internal           = false
-  security_groups    = [var.alb_security_group_id]
+  security_groups    = [var.security_group_id]
   subnets            = values(var.public_subnet_ids)
 
   # 기본값 60초로는 LLM 답변처럼 느린 응답이 504로 끊길 수 있습니다.
@@ -35,10 +35,10 @@ resource "aws_lb" "main" {
 }
 
 # ------------------------------------------------------------------------------
-# 대상 그룹. 서버 등록은 INFRA-008에서 합니다.
+# 대상 그룹. 서버 등록은 app과 monitoring 모듈에서 합니다.
 # ------------------------------------------------------------------------------
 resource "aws_lb_target_group" "app" {
-  name        = "${local.name_prefix}-app"
+  name        = "${var.name_prefix}-app"
   vpc_id      = var.vpc_id
   target_type = "instance"
   protocol    = "HTTP"
@@ -59,7 +59,7 @@ resource "aws_lb_target_group" "app" {
 }
 
 resource "aws_lb_target_group" "grafana" {
-  name        = "${local.name_prefix}-grafana"
+  name        = "${var.name_prefix}-grafana"
   vpc_id      = var.vpc_id
   target_type = "instance"
   protocol    = "HTTP"
@@ -167,7 +167,7 @@ resource "aws_lb_listener_rule" "monitor" {
 resource "aws_lb_trust_store" "worker" {
   count = local.worker_count
 
-  name                             = "${local.name_prefix}-worker"
+  name                             = "${var.name_prefix}-worker"
   ca_certificates_bundle_s3_bucket = var.worker_ca_bundle_bucket
   ca_certificates_bundle_s3_key    = var.worker_ca_bundle_key
 }
@@ -226,7 +226,7 @@ resource "aws_lb_listener_rule" "worker" {
 resource "aws_vpc_security_group_ingress_rule" "worker" {
   for_each = var.enable_worker_mtls ? toset(var.worker_ingress_cidrs) : toset([])
 
-  security_group_id = var.alb_security_group_id
+  security_group_id = var.security_group_id
   description       = "Laptop worker mTLS"
   cidr_ipv4         = each.value
   ip_protocol       = "tcp"

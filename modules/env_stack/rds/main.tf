@@ -1,25 +1,18 @@
-# enable_rds = true일 때만 만드는 비공개 PostgreSQL입니다.
+# 비공개 PostgreSQL입니다. env_stack이 enable_rds = true일 때만 이 모듈을 부릅니다.
 # pgvector는 앱의 마이그레이션에서 CREATE EXTENSION IF NOT EXISTS vector;로 켭니다.
 
 locals {
-  rds_count = var.enable_rds ? 1 : 0
-  db_name   = "${var.project}-${var.environment}"
-
   # demo는 데이터를 보호하고, dev는 매일 빠르게 지웁니다.
   protect_db = var.environment == "demo"
 }
 
 resource "aws_db_subnet_group" "main" {
-  count = local.rds_count
-
-  name       = local.db_name
-  subnet_ids = values(var.db_subnet_ids)
+  name       = var.name_prefix
+  subnet_ids = values(var.subnet_ids)
 }
 
 resource "aws_db_parameter_group" "main" {
-  count = local.rds_count
-
-  name   = "${local.db_name}-postgres16"
+  name   = "${var.name_prefix}-postgres16"
   family = "postgres16"
 
   # TLS가 아닌 연결을 거부합니다.
@@ -31,9 +24,7 @@ resource "aws_db_parameter_group" "main" {
 }
 
 resource "aws_db_instance" "main" {
-  count = local.rds_count
-
-  identifier     = local.db_name
+  identifier     = var.name_prefix
   engine         = "postgres"
   engine_version = "16"
   instance_class = "db.t4g.micro"
@@ -48,10 +39,10 @@ resource "aws_db_instance" "main" {
   # 암호는 RDS가 만들어 Secrets Manager에 보관하므로 Terraform State에 남지 않습니다.
   manage_master_user_password = true
 
-  db_subnet_group_name   = aws_db_subnet_group.main[0].name
-  parameter_group_name   = aws_db_parameter_group.main[0].name
-  vpc_security_group_ids = [var.db_security_group_id]
-  availability_zone      = var.primary_availability_zone
+  db_subnet_group_name   = aws_db_subnet_group.main.name
+  parameter_group_name   = aws_db_parameter_group.main.name
+  vpc_security_group_ids = [var.security_group_id]
+  availability_zone      = var.availability_zone
   multi_az               = false
   publicly_accessible    = false
 
@@ -67,7 +58,7 @@ resource "aws_db_instance" "main" {
   # demo를 지우려면 deletion_protection을 먼저 끄고 적용해야 합니다.
   deletion_protection       = local.protect_db
   skip_final_snapshot       = !local.protect_db
-  final_snapshot_identifier = local.protect_db ? "${local.db_name}-final-${formatdate("YYYYMMDDhhmmss", plantimestamp())}" : null
+  final_snapshot_identifier = local.protect_db ? "${var.name_prefix}-final-${formatdate("YYYYMMDDhhmmss", plantimestamp())}" : null
   copy_tags_to_snapshot     = true
 
   lifecycle {
