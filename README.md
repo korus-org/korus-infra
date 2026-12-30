@@ -204,7 +204,12 @@ korus-infra/
 ├── bootstrap/             # [INFRA-002] 원격 State S3, GitHub OIDC Provider, AWS Budgets
 ├── shared/                # [INFRA-003~005] VPC, SG 체이닝, Route 53/ACM, S3, ECR, SSM, OIDC 역할
 ├── modules/
-│   └── env_stack/         # [INFRA-006~008] dev·demo 공통 모듈 (NAT, ALB, RDS 토글, 앱 ASG, 모니터링 EC2)
+│   └── env_stack/         # [INFRA-006~008] dev·demo 공통 모듈. 아래 하위 모듈을 연결
+│       ├── nat/           # NAT Gateway, 앱 서브넷의 인터넷 경로
+│       ├── alb/           # ALB, 호스트·경로 라우팅, DNS Alias
+│       ├── rds/           # RDS (기본 꺼짐)와 경보
+│       ├── app/           # 앱 ASG, IAM 역할, 부팅 스크립트, 경보
+│       └── monitoring/    # 모니터링 EC2, IAM 역할, 부팅 스크립트, 경보
 ├── dev/                   # [INFRA-009] 일일 생성·삭제 개발 환경 루트 상태
 ├── demo/                  # [INFRA-009] 발표 7일 연속 운영 환경 루트 상태 (삭제 보호)
 ├── scripts/               # [INFRA-001, 009, 010] 사전 점검, 잔여 과금 리소스 확인, SSM 배포·롤백 스크립트
