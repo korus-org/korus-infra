@@ -1,11 +1,11 @@
 # `shared/` — 공용 네트워크·저장소·CI 역할 (`INFRA-003`, `INFRA-004`, `INFRA-005`)
 
-`dev/`와 `demo/`를 매일 지워도 남아 있어야 하는 리소스 84개를 만듭니다. NAT Gateway와 ALB처럼 시간당 요금이 나가는 것은 `dev/`·`demo/`에서 만듭니다.
+`dev/`와 `demo/`를 매일 지워도 남아 있어야 하는 리소스 86개를 만듭니다. NAT Gateway와 ALB처럼 시간당 요금이 나가는 것은 `dev/`·`demo/`에서 만듭니다.
 
 | 파일 | 만드는 것 |
 | --- | --- |
 | `network.tf`, `security_groups.tf` | VPC, 서브넷, 라우팅 테이블, S3 엔드포인트, 보안 그룹 |
-| `dns_acm.tf` | Route 53 호스팅 영역(월 $0.50), `<도메인>`과 `*.<도메인>` 인증서 |
+| `dns_acm.tf` | Route 53 호스팅 영역(월 $0.50), `<도메인>`과 `*.<도메인>` 인증서, 프론트(Vercel)용 루트·`www` 레코드 |
 | `storage_registry.tf` | 배포 번들·문서 S3 버킷, 백엔드 이미지 ECR(저장한 용량만큼 과금) |
 | `observability.tf` | 이미지 다이제스트 파라미터, 14일 보관 로그 그룹, 경보 이메일 토픽 |
 | `iam_ci.tf` | GitHub OIDC 역할 5종(`infra-plan`, `infra-shared-apply`, `infra-dev-lifecycle`, `infra-demo-apply`, `backend-deploy`)과 최소 권한 정책 |

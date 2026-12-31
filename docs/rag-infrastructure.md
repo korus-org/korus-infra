@@ -52,7 +52,7 @@ flowchart TB
     class db,ep,s3 data
 ```
 
-화살표는 연결을 시작하는 방향이다. Route 53에서 `app`은 Vercel, `api`, `monitor`, `worker`는 같은 ALB의 Alias로 연결한다. 서울 배포라면 서울에서 DNS로 검증한 ACM 인증서를 ALB에 붙인다. DNS는 주소를 알려 주고, 브라우저가 ALB에 직접 연결한다.
+화살표는 연결을 시작하는 방향이다. Route 53에서 루트와 `www`는 Vercel, `api`, `monitor`, `worker`는 같은 ALB의 Alias로 연결한다. 서울 배포라면 서울에서 DNS로 검증한 ACM 인증서를 ALB에 붙인다. DNS는 주소를 알려 주고, 브라우저가 ALB에 직접 연결한다.
 
 | 서브넷 | AZ A / AZ C의 예시 CIDR | 배치와 라우팅 |
 | --- | --- | --- |

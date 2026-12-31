@@ -1,9 +1,27 @@
-# app · api · monitor 도메인이 함께 쓰는 DNS 영역과 인증서입니다.
-# api · monitor 레코드는 ALB를 만드는 dev/·demo/에서, app 레코드는 Vercel 연동(INFRA-012)에서 추가합니다.
+# 프론트(루트 · www) · api · monitor 도메인이 함께 쓰는 DNS 영역과 api · monitor용 인증서입니다.
+# api · monitor 레코드는 ALB를 만드는 dev/·demo/에서 추가합니다.
 
 resource "aws_route53_zone" "main" {
   name    = var.domain_name
   comment = "${var.project} public zone"
+}
+
+# 프론트는 Vercel에 있습니다. 루트로 접속하면 Vercel이 www로 보냅니다.
+# 값은 Vercel 프로젝트의 Settings > Domains에서 확인합니다. www의 CNAME은 프로젝트마다 다릅니다.
+resource "aws_route53_record" "frontend_root" {
+  zone_id = aws_route53_zone.main.zone_id
+  name    = var.domain_name
+  type    = "A"
+  records = ["216.198.79.1"]
+  ttl     = 300
+}
+
+resource "aws_route53_record" "frontend_www" {
+  zone_id = aws_route53_zone.main.zone_id
+  name    = "www.${var.domain_name}"
+  type    = "CNAME"
+  records = ["c9d4ef4caa499bbc.vercel-dns-017.com"]
+  ttl     = 300
 }
 
 # 와일드카드는 한 단계 아래 이름만 포함합니다. api.<도메인>은 되지만 a.api.<도메인>은 안 됩니다.

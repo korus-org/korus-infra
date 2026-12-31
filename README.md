@@ -19,7 +19,7 @@
 
 | 도메인 | 대상 | 연결 경로 | 접근 정책 |
 | :--- | :--- | :--- | :--- |
-| `https://app.<domain>` | **React 프론트엔드** | Route 53 ─▶ **Vercel CDN** | 전체 공개 (HTTPS) |
+| `https://www.<domain>` (루트는 `www`로 이동) | **React 프론트엔드** | Route 53 ─▶ **Vercel CDN** | 전체 공개 (HTTPS) |
 | `https://api.<domain>` | **FastAPI 백엔드** | Route 53 ─▶ **ALB (443)** ─▶ `tg-app` (`:8000`) | `/health` · `/health/db` · API 허용, **`/metrics` 외부 `403` 차단** |
 | `https://monitor.<domain>` | **Grafana 대시보드** | Route 53 ─▶ **ALB (443)** ─▶ `tg-grafana` (`:3000`) | 관리자 로그인 필수 (익명·회원가입 비활성, `Prometheus :9090` · `Loki :3100` 외부 미노출) |
 
@@ -46,7 +46,7 @@ flowchart TB
 
     subgraph edge_ext["프론트엔드 & DNS"]
         r53["Route 53 + ACM (*.domain)"]
-        vercel["Vercel (app.domain · React + Vite)"]
+        vercel["Vercel (www.domain · React + Vite)"]
     end
 
     subgraph aws_vpc["AWS VPC (10.42.0.0/16 · 2 AZ: A + C)"]
@@ -81,7 +81,7 @@ flowchart TB
         cw["CloudWatch Logs · Alarms · SNS · Budgets"]
     end
 
-    browser -->|"https://app.domain"| vercel
+    browser -->|"https://www.domain"| vercel
     browser -->|"https://api.domain / monitor.domain"| r53
     r53 --> alb
     alb -->|"api.domain (:8000)"| fastapi
@@ -184,7 +184,7 @@ flowchart LR
 | :--- | :--- | :--- | :--- |
 | **`korus-infra`** | `terraform fmt · validate · test` + **`TFLint` · `Trivy IaC` 보안 스캔** + `plan` 코멘트 | `shared/` 반영 및 `dev/` · `demo/` 환경 워크플로 제어 | GitHub OIDC (`infra-plan`, `infra-*-apply`) |
 | **`korus-backend`** | Lint · Test · Docker 빌드 검사 | `FastAPI` 이미지 **ECR 푸시** + `Alloy` · `Prometheus/Grafana/Loki` 번들 반영 → **SSM Run Command로 앱·모니터링 서버별 배포 및 실패 시 자동 롤백** | GitHub OIDC (`backend-deploy`) |
-| **`korus-frontend`** | Prettier · `oxlint` · Vitest · Vite 빌드 | `vercel build --prod` → `vercel deploy --prebuilt --prod` (`app.<domain>`) | `VERCEL_TOKEN` (Repo Secret) |
+| **`korus-frontend`** | Prettier · `oxlint` · Vitest · Vite 빌드 | `vercel build --prod` → `vercel deploy --prebuilt --prod` (`www.<domain>`) | `VERCEL_TOKEN` (Repo Secret) |
 
 팀 디스코드로 보내는 알림은 두 가지이며, 채널과 웹훅을 나눕니다.
 
