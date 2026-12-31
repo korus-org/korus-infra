@@ -54,7 +54,7 @@ output "docs_bucket_name" {
 }
 
 output "domain_name" {
-  description = "app · api · monitor를 붙일 도메인"
+  description = "프론트(루트 · www) · api · monitor에 쓸 도메인"
   value       = var.domain_name
 }
 

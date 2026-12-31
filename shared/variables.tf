@@ -43,7 +43,7 @@ variable "vpc_cidr" {
 }
 
 variable "domain_name" {
-  description = "app · api · monitor를 붙일 도메인. 예: example.com (TF_VAR_domain_name으로 전달)"
+  description = "프론트(루트 · www) · api · monitor에 쓸 도메인. 예: example.com (TF_VAR_domain_name으로 전달)"
   type        = string
 
   validation {
