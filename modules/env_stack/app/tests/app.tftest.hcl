@@ -23,6 +23,9 @@ variables {
   desired_capacity  = 1
   max_size          = 3
 
+  scaling_metric       = "ALBRequestCountPerTarget"
+  scaling_target_value = 600
+
   docs_bucket_name       = "korus-docs-123456789012-ap-southeast-2"
   backend_repository_url = "123456789012.dkr.ecr.ap-southeast-2.amazonaws.com/korus-backend"
   loki_url               = "http://10.42.10.10:3100"
@@ -224,5 +227,33 @@ run "demo_iam_uses_demo_paths" {
   assert {
     condition     = strcontains(data.aws_iam_policy_document.app.json, "/korus/demo/app/*") && !strcontains(data.aws_iam_policy_document.app.json, "/korus/dev/")
     error_message = "demo 환경의 IAM 역할은 demo 경로만 허용하고 dev 경로를 포함하지 않아야 합니다."
+  }
+}
+
+run "scaling_by_request_count" {
+  command = plan
+
+  assert {
+    condition = (
+      aws_autoscaling_policy.app_target_tracking.policy_type == "TargetTrackingScaling" &&
+      aws_autoscaling_policy.app_target_tracking.target_tracking_configuration[0].target_value == 600 &&
+      aws_autoscaling_policy.app_target_tracking.target_tracking_configuration[0].predefined_metric_specification[0].predefined_metric_type == "ALBRequestCountPerTarget" &&
+      aws_autoscaling_policy.app_target_tracking.target_tracking_configuration[0].predefined_metric_specification[0].resource_label == "app/korus-dev/1111111111111111/targetgroup/korus-dev-app/1111111111111111"
+    )
+    error_message = "요청 수 기준 정책은 tg-app의 대상당 요청 수를 추적해야 합니다."
+  }
+}
+
+run "scaling_by_cpu" {
+  command = plan
+
+  variables {
+    scaling_metric       = "ASGAverageCPUUtilization"
+    scaling_target_value = 50
+  }
+
+  assert {
+    condition     = aws_autoscaling_policy.app_target_tracking.target_tracking_configuration[0].predefined_metric_specification[0].resource_label == null
+    error_message = "CPU 기준 정책에는 resource_label을 넣으면 안 됩니다."
   }
 }

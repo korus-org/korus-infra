@@ -98,6 +98,9 @@ module "app" {
   desired_capacity  = var.app_desired_capacity
   max_size          = var.app_max_size
 
+  scaling_metric       = var.app_scaling_metric
+  scaling_target_value = var.app_scaling_target_value
+
   target_group_arn        = module.alb.app_target_group_arn
   target_group_arn_suffix = module.alb.app_target_group_arn_suffix
   alb_arn_suffix          = module.alb.arn_suffix

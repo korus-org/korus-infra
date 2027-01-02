@@ -114,3 +114,13 @@ variable "nat_route_ids" {
   description = "NAT 기본 경로 ID (nat의 route_ids). 값은 쓰지 않고, 경로가 준비된 뒤에 서버를 만들도록 순서만 정합니다."
   type        = list(string)
 }
+
+variable "scaling_metric" {
+  description = "증설 기준 지표"
+  type        = string
+}
+
+variable "scaling_target_value" {
+  description = "증설 기준 목표값"
+  type        = number
+}
