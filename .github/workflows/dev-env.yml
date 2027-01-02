@@ -1,0 +1,48 @@
+# dev 환경의 생성·삭제와 야간 자동 종료입니다. (INFRA-009)
+# 야간 작업이 필요하면 Repository Variable DEV_SKIP_NIGHTLY를 true로 두고, 끝나면 지웁니다.
+name: Dev Env
+
+on:
+  workflow_dispatch:
+    inputs:
+      action:
+        type: choice
+        options: [plan, apply, destroy]
+        default: plan
+  schedule:
+    - cron: "0 17 * * *" # KST 02:00
+
+permissions:
+  contents: read
+
+# demo와 같은 그룹을 써서 동시 생성 확인이 엇갈리지 않게 합니다.
+concurrency:
+  group: terraform-env-lifecycle
+  cancel-in-progress: false
+
+jobs:
+  run:
+    if: github.event_name != 'schedule' || vars.DEV_SKIP_NIGHTLY != 'true'
+    permissions:
+      contents: read
+      id-token: write
+    uses: ./.github/workflows/env-lifecycle.yml
+    with:
+      environment: dev
+      action: ${{ github.event_name == 'schedule' && 'destroy' || inputs.action }}
+
+  notify:
+    name: nightly-notify
+    needs: run
+    if: always() && github.event_name == 'schedule' && needs.run.result != 'skipped'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Discord 알림
+        env:
+          WEBHOOK: ${{ secrets.DEPLOY_DISCORD_WEBHOOK_URL }}
+          RESULT: ${{ needs.run.result }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          [ -n "$WEBHOOK" ] || exit 0
+          curl -fsS -H 'Content-Type: application/json' \
+            -d "{\"content\":\"dev 야간 자동 종료: ${RESULT}\n${RUN_URL}\"}" "$WEBHOOK"

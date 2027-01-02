@@ -233,6 +233,8 @@ FastAPI는 작업 ID와 `202 Accepted`를 돌려준다. RDS에 등록된 작업�
 3. **종료** — 신규 작업을 중지하고 진행 중인 요청을 마친다. [개발용 삭제 계획](https://developer.hashicorp.com/terraform/cli/commands/destroy)에는 개발 환경만 있어야 한다. 재생성이 검증된 일회용 DB만 최종 스냅샷과 자동 백업 보존을 생략한다. 보존할 변경이 있으면 백업을 확인한 뒤 정리한다.
 4. **잔여 요금 확인** — 서비스 Alias를 제거한 뒤 ALB를 정리한다. ASG, EC2, EBS, RDS, NAT, 신뢰 저장소와 리스너가 사라졌는지 확인한다. [NAT를 삭제해도 EIP는 반환되지 않으므로](https://docs.aws.amazon.com/vpc/latest/userguide/nat-gateway-working-with.html) EIP와 NAT로 향하던 경로도 개발 상태에서 관리한다. 예상 밖 스냅샷과 남은 EIP를 따로 확인하고 생성·삭제 완료 시각을 기록한다.
 
+**야간 자동 종료 안전망 (`dev/` 전용)** — 수동 삭제를 빠뜨려 NAT·ALB·EC2가 밤새 켜져 있지 않도록, GitHub Actions 스케줄(KST 02:00, UTC 17:00)이 `dev/`를 `destroy`하고 남은 과금 자원을 확인해 Discord로 알린다. 야간 작업이 필요하면 Repository Variable `DEV_SKIP_NIGHTLY`를 `true`로 둔다. `bootstrap/`·`shared/`·`demo/`에는 적용하지 않는다.
+
 ### 배포와 시연
 
 - **인프라** — PR에서 `fmt`, `validate`, `plan`으로 삭제·교체를 확인한다. 배포용 `apply`는 `main`의 `push`에서 보호된 환경을 통해 실행한다. 일일 실습의 생성·삭제는 별도 개발 환경에만 허용하고 시연 중에는 실행을 차단한다. GitHub OIDC 역할은 저장소·브랜치 또는 환경별로 제한한다.

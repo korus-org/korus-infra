@@ -141,6 +141,7 @@ jobs:
           SHARED_DOMAIN_NAME: ${{ vars.DOMAIN_NAME }}
           SHARED_ALERT_EMAIL: ${{ secrets.ALERT_EMAIL }}
           TF_VAR_aws_region: ${{ env.AWS_REGION }}
+          TF_VAR_tfstate_bucket_name: ${{ vars.TFSTATE_BUCKET }}
           TF_PLUGIN_CACHE_DIR: ${{ runner.temp }}/terraform-plugins
         run: |
           set -euo pipefail

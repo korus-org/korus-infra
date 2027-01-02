@@ -84,7 +84,7 @@ flowchart TD
 | `INFRA-006` | 검증 대기 | **환경 모듈 — NAT · ALB(`api`·`monitor` 호스트 라우팅) · Alias** · `modules/env_stack/nat/`, `modules/env_stack/alb/` | AZ A 퍼블릭 NAT Gateway + EIP 및 앱 라우팅 테이블 기본 경로, 2 AZ 퍼블릭 ALB(`sg-alb`), 단일 HTTPS 443 리스너의 호스트 기반 라우팅을 구성한다 — ① `api.<도메인>`: 허용한 경로(`/health`, `/health/db`, `/api/*`)만 `tg-app`(HTTP 8000, 헬스체크 `/health`)으로 전달하고 `/metrics`는 모든 호스트에서 `403` 차단, ② `monitor.<도메인>`(`enable_monitor_ingress = true` 기본값): `tg-grafana`(HTTP 3000, 헬스체크 `/api/health`)로 전달, ③ 미지정 호스트와 경로는 `404` 반환(추후 워커 mTLS 8443은 `enable_worker_mtls = false` 토글로 준비). Route 53 `api`·`monitor` Alias와 EIP·NAT 경로가 모듈 삭제 시 함께 제거된다. |
 | `INFRA-007` | 검증 대기 | **환경 모듈 — 격리 RDS 코드 작성(`enable_rds = false` 기본)** · `modules/env_stack/rds/` | `count = var.enable_rds ? 1 : 0`(기본값 `false`) 조건으로 `db.t4g.micro` Single-AZ PostgreSQL 16(암호화 gp3 20GB, `sg-db`, `publicly_accessible = false`, `rds.force_ssl = 1`, `manage_master_user_password = true`, `dev`/`demo` 삭제 보호·백업 분기)을 구현한다. `enable_rds = false`와 `true` 양쪽 모두 `terraform validate` 및 `plan` 검증을 통과해 추후 변수 1줄로 즉시 DB를 켤 수 있다. |
 | `INFRA-008` | 검증 대기 | **환경 모듈 — 앱 ASG(`FastAPI + Alloy`), 모니터링 EC2(`t3.small` · `Prometheus + Grafana + Loki`)와 경보** · `modules/env_stack/app/`, `modules/env_stack/monitoring/`, `modules/env_stack/rds/alarms.tf` | **공통**: AL2023 x86_64에 1 GiB 스왑 파일, 암호화 gp3 루트 볼륨(앱 8GB · 모니터링 16GB, 종료 시 삭제), `Docker`와 `Docker Compose`(버전·체크섬 고정 설치), Docker 로그 용량 제한, `cpu_credits = "standard"`, 공인 IP 없음, IMDSv2(`hop_limit = 2`)를 적용한다. **앱(`t3.micro`)**: Launch Template과 ASG(`1·1·3`)를 만들고 **`tg-app`만 연결**한다. `Project=korus`·`Role=app` 태그를 전파하고 부팅 시 `FastAPI`와 Docker stdout JSON 로그를 모니터링 서버 `:3100`으로 밀어 넣는 `Alloy`를 함께 기동한다. **모니터링(`t3.small`, 2 GiB RAM)**: ASG 밖의 EC2 1대(`sg-monitor`, AZ A, `Role=monitoring` 태그)를 `tg-grafana`에 등록하고 `Prometheus`·`Grafana`·`Loki`(7일 보관)를 기동한다(`sg-app → sg-monitor` TCP 3100 허용). 전용 IAM 역할에 `ec2:DescribeInstances`와 `grafana_admin_password`·`discord_webhook_url` 읽기를 허용하고 앱 역할에는 이를 차단한다. **경보**: `tg-app`·`tg-grafana` 비정상 대상을 포함한 CloudWatch 경보(`enable_rds` 조건부 포함)를 SNS에 연결한다. |
-| `INFRA-009` | 대기 | **`dev/`·`demo/` 상태 분리와 일일 생성·삭제 워크플로** · `dev/*`, `demo/*`, `.github/workflows/dev-env.yml`, `.github/workflows/demo-deploy.yml`, `scripts/check-leftovers.sh` | `dev/`와 `demo/`가 별도 S3 state 키와 GitHub Environment로 분리되고 동시 가동 방지 점검과 `concurrency` 직렬화가 적용된다. `enable_rds = false` 기본값으로 `dev/` 일일 생성·삭제가 빠르게 완료되며, `plan -destroy`에 `shared/`·`bootstrap/`·`demo/` 자원이 0건이고 삭제 후 `check-leftovers.sh`에서 시간당 과금 잔여 자원이 0개로 확인된다. |
+| `INFRA-009` | 검증 대기 | **`dev/`·`demo/` 상태 분리와 일일 생성·삭제·야간 자동 종료 워크플로** · `dev/*`, `demo/*`, `.github/workflows/dev-env.yml`, `.github/workflows/demo-deploy.yml`, `scripts/check-leftovers.sh` | `dev/`와 `demo/`가 별도 S3 state 키와 GitHub Environment로 분리되고 동시 가동 방지 점검과 `concurrency` 직렬화가 적용된다. `dev/`는 야간 자동 종료(KST 02:00, Repository Variable `DEV_SKIP_NIGHTLY`로 건너뛰기, 결과 Discord 알림)를 둔다. `enable_rds = false` 기본값으로 `dev/` 일일 생성·삭제가 빠르게 완료되며, `plan -destroy`에 `shared/`·`bootstrap/`·`demo/` 자원이 0건이고 삭제 후 `check-leftovers.sh`에서 시간당 과금 잔여 자원이 0개로 확인된다. |
 
 ---
 
@@ -391,3 +391,15 @@ AWS 없이 만들 수 있는 부분을 `korus-backend`에 먼저 구현했다. F
   - `backend-deploy` 역할에는 `INFRA-010`에 적은 권한과 `ecr:DescribeImages`가 필요하다. 워크플로는 GitHub Environment를 쓰지 않으므로 신뢰 조건은 `main` 브랜치로 건다.
 - 배포 켜기 (`INFRA-005`·`008`·`009` 이후): `korus-backend`에 Variable `DEPLOY_ENVIRONMENT`(`dev` 또는 `demo`)·`AWS_REGION`, Secret `AWS_DEPLOY_ROLE_ARN`·`DEPLOY_BUCKET`·`DEPLOY_DISCORD_WEBHOOK_URL`을 넣는다. 그다음 `develop`을 `main`에 병합하거나 Actions에서 **배포**를 실행한다.
 - 남은 작업: 위 설정 입력, 실제 배포 확인, `/ready`. `/ready`는 DB 스키마까지 검사하므로 마이그레이션이 생긴 뒤에 만든다. ALB가 외부에 열지 않는 경로라 위 완료 기준에는 들어가지 않는다.
+
+### INFRA-009 `dev/`·`demo/`와 생성·삭제 워크플로 (#62)
+
+`dev/`와 `demo/`는 state 키만 다르고 같은 `env_stack` 모듈을 쓴다. `dev-env.yml`과 `demo-deploy.yml`은 `env-lifecycle.yml`을 함께 쓴다. 생성 전에 `scripts/check-leftovers.sh`로 다른 환경이 켜져 있는지 확인하고, 삭제 후 같은 스크립트로 남은 자원을 확인한다.
+
+- 확인 결과 (`2027-01-02`):
+  - `terraform fmt -check -recursive`, `dev`·`demo`의 `validate`, Trivy, TFLint: 통과
+  - 실제 계정 `plan`: `dev`·`demo` 각각 `32 to add, 0 to change, 0 to destroy`
+  - `check-leftovers.sh`: `dev`·`demo` 모두 시간당 과금 자원 없음
+- **`dev/`는 아직 만들지 않았다.** 워크플로는 `main`에 병합한 뒤에야 실행할 수 있다. `/health` 200, 생성·삭제 시간, 삭제 후 잔여 자원은 첫 생성 때 확인한다.
+- `demo/` 생성은 `demo/`가 바뀐 `main` push에서 `DEMO_ENABLED=true`일 때만 한다.
+- 야간 종료 결과 알림은 `korus-infra`의 Secret `DEPLOY_DISCORD_WEBHOOK_URL`이 없으면 건너뛴다.
