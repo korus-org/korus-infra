@@ -14,7 +14,7 @@
 | 부하에 따른 Pod 자동 확장 | 서버 한 대를 넘는 처리 용량 |
 | 수동으로 바꾼 설정의 자동 복구 | 운영 부담과 비용 절감 |
 
-k3s 서버는 한 대다. HPA는 그 서버의 2 vCPU를 나눠 쓸 Pod를 늘릴 뿐 서버를 늘리지 않는다. 발표에서는 "가용성 향상"이 아니라 "배포 자동화와 Pod 단위 확장 검증"으로 설명한다.
+1단계의 k3s 서버는 한 대다. HPA는 그 서버의 2 vCPU를 나눠 쓸 Pod를 늘릴 뿐 서버를 늘리지 않는다. 2단계([#73](https://github.com/korus-org/korus-infra/issues/73))에서 워커를 붙이면 용량이 늘고 워커 장애를 견딜 수 있지만, 관리 서버는 계속 한 대다. 위 표는 1단계 기준이다.
 
 ## 2. 결정 사항
 
@@ -24,7 +24,8 @@ k3s 서버는 한 대다. HPA는 그 서버의 2 vCPU를 나눠 쓸 Pod를 늘�
 | Pod·Service 대역 | `10.52.0.0/16`, `10.53.0.0/16` | k3s의 [기본 Pod 대역](https://docs.k3s.io/cli/server) `10.42.0.0/16`이 VPC와 같다. |
 | 서버 | `t3.medium` 1대, 암호화 gp3 16GB | ArgoCD와 ESO까지 실행할 메모리와 이미지 공간이 필요하다. |
 | CPU 크레딧 | k3s 서버만 `unlimited` | T3는 [시작 크레딧을 받지 않아](https://docs.aws.amazon.com/AWSEC2/latest/UserGuide/burstable-performance-instances-standard-mode-concepts.html) `standard`로는 부팅 때 합계 0.4 vCPU만 쓸 수 있다. |
-| ASG 대수 | `1·1·1` | 2대 이상이면 서로 독립된 클러스터가 된다. ASG는 서버 자동 복구에만 쓴다. |
+| ASG 대수 | 서버용 `1·1·1` | 서버용 ASG를 늘리면 서로 독립된 클러스터가 된다. 서버 자동 복구에만 쓴다. |
+| 워커 (2단계) | 별도 ASG, 고정 1~2대, `t3.small` | k3s 에이전트로 같은 클러스터에 붙는다. Cluster Autoscaler는 넣지 않는다. |
 | 상태 검사 유예 | 900초로 시작해 실측 후 조정 | 현재 300초 안에 앱이 뜨지 않으면 서버 교체가 반복된다. |
 | 외부 연결 | k3s ServiceLB로 호스트 8000 포트 사용, Traefik 비활성화 | 기존 ALB와 `tg-app`을 그대로 쓴다. |
 | ArgoCD | 일반 설치에서 불필요한 구성 비활성화 | [코어 설치](https://argo-cd.readthedocs.io/en/stable/operator-manual/installation/)에는 API 서버와 웹 UI가 없다. |
@@ -78,6 +79,35 @@ AWS 자원은 `korus-infra`, 클러스터 안에서 실행되는 것은 `korus-g
 | `env_stack/k3s/` | 신규 |
 | `env_stack/monitoring/` | 서버는 유지하고 Prometheus 수집 방식을 전환 |
 | `korus-backend` | 배포 워크플로, Prometheus·Alloy 설정, `FORWARDED_ALLOW_IPS` |
+
+### 2단계: 워커 추가
+
+[#73](https://github.com/korus-org/korus-infra/issues/73). 1단계가 동작한 뒤 진행하며, 끝내지 못하면 1단계 구성으로 발표한다.
+
+```mermaid
+flowchart TB
+    alb["ALB · tg-app"] -->|8000| server
+    alb -->|8000| worker
+    subgraph server["서버 · ASG 1·1·1"]
+        cp["k3s 관리 · ArgoCD"]
+        p1["FastAPI Pod"]
+    end
+    subgraph worker["워커 · ASG 1~2대"]
+        p2["FastAPI Pod"]
+    end
+    worker -->|6443 접속| server
+    server -.->|토큰·사설 IP 기록| ssm["Parameter Store"]
+    ssm -.->|읽기| worker
+```
+
+| 항목 | 설계 |
+| --- | --- |
+| 참가 | 서버가 접속 토큰(`SecureString`)과 사설 IP를 Parameter Store에 쓰고, 워커가 부팅할 때 읽는다. |
+| 권한 | 쓰기는 서버 역할, 읽기는 워커 역할에만 준다. Pod는 IMDS로 이 권한을 쓸 수 없게 한다. |
+| 통신 | `sg-app` 내부에서 [TCP 6443, UDP 8472, TCP 10250](https://docs.k3s.io/installation/requirements)을 허용한다. |
+| 분산 | `topologySpreadConstraints`로 Pod를 서버에 나눠 놓는다. |
+| 확장 | 워커 수는 변수로 고정한다. Pod 수만 HPA가 조절하며 최대 수는 실측으로 다시 정한다. |
+| 교체 | 사라진 워커의 노드를 정리한다. 서버가 교체되면 토큰과 주소가 바뀌므로 워커도 다시 붙여야 한다. |
 
 ## 4. 구현할 때 지킬 것
 
@@ -138,6 +168,14 @@ k3s 자체에 문제가 있으면 `app_runtime = "compose"`로 되돌린다. 새
 | ASG (`t3.micro` 1대) | $38.9 | $42.8 | $50.8 |
 | k3s (`t3.medium` 1대) | $49.0 | $53.9 | $61.9 |
 
+2단계에서 발표 주간 168시간만 켠 추정치다(부가세 포함, RDS 끔).
+
+| 구성 | 비용 |
+| --- | ---: |
+| k3s 서버 1대 | $33.9 |
+| 서버 1대 + `t3.small` 워커 1대 | $39.2 |
+| 서버 1대 + `t3.small` 워커 2대 | $44.4 |
+
 ```text
 시간당 비용(USD) = 앱 EC2 + 모니터링 0.0264 + NAT 0.059 + ALB 0.0252 + 공인 IPv4 0.015 + LCU 0.0008 + 디스크 GB × 0.096 ÷ 730
 RDS 시간당 비용(USD) = 0.025 + 20 × 0.138 ÷ 730 + 0.40 ÷ 730
@@ -161,8 +199,16 @@ RDS 시간당 비용(USD) = 0.025 + 20 × 0.138 ÷ 730 + 0.40 ÷ 730
 | 6 | `INFRA-018` | [#67](https://github.com/korus-org/korus-infra/issues/67) | Pod 단위 지표·로그 | #66 | 있음 |
 | 7 | `INFRA-019` | [#68](https://github.com/korus-org/korus-infra/issues/68) | 백엔드 배포를 GitOps로 연결 | #66 | 있음 |
 | 8 | `INFRA-020` | [#69](https://github.com/korus-org/korus-infra/issues/69) | 비교 측정과 시연 구성 결정 | #63, #67, #68 | 있음 |
+| 추가 | `INFRA-021` | [#73](https://github.com/korus-org/korus-infra/issues/73) | 워커 추가와 Pod 분산 | #66, #67 | 있음 |
 
 #62와 #64는 서로 기다리지 않고 진행할 수 있다. 다만 같은 PC에서 k6 측정과 k3d 시험을 동시에 실행하지 않는다.
+
+#### 부하와 야간 종료에 따른 변화
+
+- [야간 자동 종료](rag-infrastructure.md)는 `dev/`만 삭제한다. 발표 주간의 `demo/`는 계속 켜 두므로 위 금액이 줄지 않는다.
+- 부하를 받으면 ALB 처리량(LCU), 인터넷 데이터 전송, ASG가 늘린 서버 시간이 늘어난다.
+- `unlimited` 서버는 기준 성능을 넘는 CPU에 [vCPU 시간당 $0.05](https://aws.amazon.com/ec2/pricing/on-demand/)가 붙는다. `t3.medium`을 168시간 내내 100%로 쓰면 최대 약 $13(세전)이다.
+- 부하 시험 한 번(약 18분)의 추가 비용은 수 센트 수준으로 예상한다. 외부 AI API를 호출하는 경로를 시험하면 그 요금은 별도다.
 
 ### `demo/`에 적용하는 기준
 

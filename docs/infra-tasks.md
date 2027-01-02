@@ -114,6 +114,7 @@ flowchart TD
 | `INFRA-018` | 대기 | **Pod 단위 지표·로그** ([#67](https://github.com/korus-org/korus-infra/issues/67)) · `shared/security_groups.tf`, `korus-backend/monitoring/` | 중복 집계 없이 Pod별 지표가 보이고, 종료된 Pod의 로그를 찾을 수 있다. |
 | `INFRA-019` | 대기 | **백엔드 배포를 GitOps로 연결** ([#68](https://github.com/korus-org/korus-infra/issues/68)) · `korus-backend/.github/workflows/deploy.yml` | 백엔드 `main` 병합만으로 배포되고, SSM 앱 배포와 충돌하지 않는다. |
 | `INFRA-020` | 대기 | **비교 측정과 시연 구성 결정** ([#69](https://github.com/korus-org/korus-infra/issues/69)) | ASG와 k3s의 비교표와 `demo/` 구성 결정이 기록된다. |
+| `INFRA-021` | 대기 | **k3s 워커 추가와 Pod 분산** ([#73](https://github.com/korus-org/korus-infra/issues/73)) · `modules/env_stack/k3s/`, `shared/security_groups.tf`, `korus-gitops` | (선택 단계) 워커가 자동으로 붙고, 워커 한 대를 종료해도 응답이 이어진다. |
 
 ---
 
