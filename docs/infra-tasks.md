@@ -101,6 +101,22 @@ flowchart TD
 
 ---
 
+## Phase 4. k3s·GitOps 전환 (`modules/env_stack/k3s/`, `korus-gitops`)
+
+기존 구성을 먼저 배포해 기준값을 잰 뒤 `dev/`에만 k3s를 적용한다. 결정 이유와 `demo/` 적용 기준은 [k3s·GitOps 전환 설계](k3s-gitops-design.md)에, 세부 완료 조건은 각 이슈에 있다. `INFRA-009`의 이슈는 [#62](https://github.com/korus-org/korus-infra/issues/62)다.
+
+| 코드 | 상태 | 담당 작업과 주요 산출물 | 완료 기준 |
+| --- | --- | --- | --- |
+| `INFRA-014` | 대기 | **앱 ASG 증설 정책과 k6 기준값** ([#63](https://github.com/korus-org/korus-infra/issues/63)) · `modules/env_stack/app/`, `loadtest/k6/` | 부하에 따라 서버가 늘고 줄며, 3회 측정한 기준값이 기록된다. |
+| `INFRA-015` | 대기 | **Helm 차트와 로컬 HPA** ([#64](https://github.com/korus-org/korus-infra/issues/64)) · `korus-gitops/charts/korus-backend/` | k3d에서 Pod가 1→4→1로 바뀌고, 부하 중 배포해도 실패한 요청이 없다. |
+| `INFRA-016` | 대기 | **ArgoCD·ESO 로컬 검증** ([#65](https://github.com/korus-org/korus-infra/issues/65)) · `korus-gitops` | 새 k3d 클러스터에서 부트스트랩 한 번으로 앱까지 뜨고, 커밋을 되돌려 롤백된다. |
+| `INFRA-017` | 대기 | **k3s 서버 모듈과 `app_runtime` 전환** ([#66](https://github.com/korus-org/korus-infra/issues/66)) · `modules/env_stack/k3s/` | `compose`의 `plan`은 그대로이고, k3s `dev/`는 사람이 개입하지 않고 정상이 된다. |
+| `INFRA-018` | 대기 | **Pod 단위 지표·로그** ([#67](https://github.com/korus-org/korus-infra/issues/67)) · `shared/security_groups.tf`, `korus-backend/monitoring/` | 중복 집계 없이 Pod별 지표가 보이고, 종료된 Pod의 로그를 찾을 수 있다. |
+| `INFRA-019` | 대기 | **백엔드 배포를 GitOps로 연결** ([#68](https://github.com/korus-org/korus-infra/issues/68)) · `korus-backend/.github/workflows/deploy.yml` | 백엔드 `main` 병합만으로 배포되고, SSM 앱 배포와 충돌하지 않는다. |
+| `INFRA-020` | 대기 | **비교 측정과 시연 구성 결정** ([#69](https://github.com/korus-org/korus-infra/issues/69)) | ASG와 k3s의 비교표와 `demo/` 구성 결정이 기록된다. |
+
+---
+
 ## 저장소별 역할 분담 요약
 
 | 저장소 | 본 프로젝트에서 담는 범위 |
