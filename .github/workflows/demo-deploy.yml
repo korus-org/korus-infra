@@ -1,0 +1,32 @@
+# demo 환경입니다. 생성은 main의 push(demo/ 변경)에서만 하고, 수동 실행은 plan·삭제용입니다. (INFRA-009)
+# Repository Variable DEMO_ENABLED가 true일 때만 push에서 생성합니다.
+name: Demo Deploy
+
+on:
+  push:
+    branches: [main]
+    paths: ["demo/**"]
+  workflow_dispatch:
+    inputs:
+      action:
+        type: choice
+        options: [plan, destroy]
+        default: plan
+
+permissions:
+  contents: read
+
+concurrency:
+  group: terraform-env-lifecycle
+  cancel-in-progress: false
+
+jobs:
+  run:
+    if: github.event_name != 'push' || vars.DEMO_ENABLED == 'true'
+    permissions:
+      contents: read
+      id-token: write
+    uses: ./.github/workflows/env-lifecycle.yml
+    with:
+      environment: demo
+      action: ${{ github.event_name == 'push' && 'apply' || inputs.action }}
