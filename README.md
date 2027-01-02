@@ -215,6 +215,7 @@ korus-infra/
 ├── scripts/               # [INFRA-001, 009, 010] 사전 점검, 잔여 과금 리소스 확인, SSM 배포·롤백 스크립트
 └── docs/
     ├── rag-infrastructure.md  # 확정 인프라 상세 설계 및 35일 비용 산식
+    ├── local-llm-tailscale.md # [추후 작업] 개인 PC 로컬 LLM 제한 연동 설계
     ├── infra-tasks.md         # 작업 코드별(INFRA-001 ~ 013) 구현 작업표 및 인계 기록
     ├── architecture.md        # [보관] 초기 단일 EC2 초안 비교용
     └── rag-ec2-draft.md       # [보관] EC2 자체 DB/프록시 안 비교용
@@ -225,5 +226,6 @@ korus-infra/
 ## 📚 문서 안내
 
 * **[상세 인프라 설계서 (`docs/rag-infrastructure.md`)](./docs/rag-infrastructure.md)**: 서브넷·SG 설계 근거, 데이터·모델 경계, 35일 비용 산식, 일일 운영 및 리허설 기준
+* **[로컬 LLM 제한 연동 설계 (`docs/local-llm-tailscale.md`)](./docs/local-llm-tailscale.md)**: 추후 작업. 개인 PC의 Ollama를 Tailscale로 연결하는 구성, 모델 선택, 제한 조건, API 폴백
 * **[구현 작업표 (`docs/infra-tasks.md`)](./docs/infra-tasks.md)**: `INFRA-001` ~ `INFRA-013` 작업 코드별 산출물, 완료 기준, 에이전트 인계 기록
 * **[기여 및 브랜치 규칙 (`CONTRIBUTING.md`)](./CONTRIBUTING.md)**: 이슈, 브랜치, 커밋, PR 컨벤션

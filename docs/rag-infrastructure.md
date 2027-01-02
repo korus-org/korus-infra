@@ -141,6 +141,8 @@ flowchart TB
 | 집 노트북 | 개인 기기 처리가 승인된 자료만 보낸다. 로컬 전용 자료는 색인과 질문 임베딩도 노트북에서 수행한다. | 오프라인 상태에서는 권한을 적용한 키워드 검색만 제공한다. 외부 API 전환을 금지한다. |
 | 미분류·반출 불가 | 외부 모델과 노트북 양쪽으로 전송을 차단한다. | AWS 내부의 키워드 검색만 제공한다. |
 
+> **변경 검토 중 (추후 작업)** — 로컬 LLM은 일부 질문에만 제한적으로 연동할 예정이다. 아래의 mTLS 워커 대신 Tailscale로 개인 PC의 Ollama(`qwen3.5:4b`)를 호출하는 안을 [로컬 LLM 제한 연동 설계](local-llm-tailscale.md)에 정리했다. 팀이 확정하기 전까지 아래 설계를 유지하고 `enable_worker_mtls`는 끈다.
+
 **노트북이 먼저 연결한다.** 공개 API는 ALB 443에서 `api` 호스트와 허용한 API 경로만 받는다. [상호 TLS는 리스너별로 설정](https://docs.aws.amazon.com/elasticloadbalancing/latest/application/create-https-listener.html)하므로 같은 ALB의 `worker.<도메인>:8443`에 검증 모드와 신뢰 저장소를 붙인다. 워커 전용 호스트·경로만 허용하고 나머지는 거부한다. 앱도 등록 기기와 워커 전용 자격 증명을 확인한다. 사용자 리스너에서 워커 요청을 처리하지 않는다. 집에 포트를 열거나 노트북에 AWS 키와 DB 권한을 줄 필요가 없다.
 
 FastAPI는 작업 ID와 `202 Accepted`를 돌려준다. RDS에 등록된 작업을 [`SKIP LOCKED`](https://www.postgresql.org/docs/current/sql-select.html)로 한 건씩 선점하고 임대 만료 시각과 시도 ID를 기록한 뒤 즉시 커밋한다. 추론 중에는 잠금을 잡지 않는다. 배정 직전 권한을 다시 확인하고 늦게 도착한 결과와 중복 제출은 거부한다. 요청자만 결과를 조회할 수 있다. 임시 입력은 완료 또는 만료 시 지운다. 앱을 늘려도 노트북의 동시 추론은 처음에 1건으로 유지한다.
