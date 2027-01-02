@@ -133,10 +133,36 @@ resource "aws_autoscaling_group" "app" {
     }
   }
 
+  # 증설 정책이 바꾼 대수를 apply가 되돌리지 않게 합니다.
+  # 수동으로 대수를 올릴 때는 min_size를 올립니다.
+  lifecycle {
+    ignore_changes = [desired_capacity]
+  }
+
   # NAT 기본 경로와 IAM 정책이 준비된 뒤에 서버를 띄워 부팅 스크립트가 실패하지 않게 합니다.
   depends_on = [
     var.nat_route_ids,
     aws_iam_role_policy.app,
     aws_iam_role_policy_attachment.app_ssm,
   ]
+}
+
+# ------------------------------------------------------------------------------
+# 목표 추적 증설 정책: 지표가 목표값을 넘으면 늘리고, 내려가면 줄입니다.
+# ------------------------------------------------------------------------------
+resource "aws_autoscaling_policy" "app_target_tracking" {
+  name                   = "${var.name_prefix}-app-target-tracking"
+  autoscaling_group_name = aws_autoscaling_group.app.name
+  policy_type            = "TargetTrackingScaling"
+
+  target_tracking_configuration {
+    target_value = var.scaling_target_value
+
+    predefined_metric_specification {
+      predefined_metric_type = var.scaling_metric
+
+      # ALB 요청 수 지표만 어느 대상 그룹인지 지정해야 합니다.
+      resource_label = var.scaling_metric == "ALBRequestCountPerTarget" ? "${var.alb_arn_suffix}/${var.target_group_arn_suffix}" : null
+    }
+  }
 }

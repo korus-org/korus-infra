@@ -233,7 +233,7 @@ variable "app_min_size" {
 }
 
 variable "app_desired_capacity" {
-  description = "앱 ASG 희망 인스턴스 수"
+  description = "앱 ASG를 처음 만들 때의 인스턴스 수. 이후에는 증설 정책이 바꾸므로 이 값의 변경은 반영되지 않습니다. 수동으로 늘릴 때는 app_min_size를 올립니다."
   type        = number
   default     = 1
 
@@ -251,6 +251,29 @@ variable "app_max_size" {
   validation {
     condition     = var.app_max_size >= var.app_desired_capacity && var.app_max_size == floor(var.app_max_size)
     error_message = "app_max_size는 app_desired_capacity 이상의 정수여야 합니다."
+  }
+}
+
+variable "app_scaling_metric" {
+  description = "앱 증설 기준. ALBRequestCountPerTarget(대상당 1분 요청 수) 또는 ASGAverageCPUUtilization(평균 CPU %)"
+  type        = string
+  default     = "ALBRequestCountPerTarget"
+
+  validation {
+    condition     = contains(["ALBRequestCountPerTarget", "ASGAverageCPUUtilization"], var.app_scaling_metric)
+    error_message = "app_scaling_metric은 ALBRequestCountPerTarget 또는 ASGAverageCPUUtilization이어야 합니다."
+  }
+}
+
+# 기본값은 실측 전 임시값입니다(대상당 초당 10건). 부하 시험 결과로 바꿉니다.
+variable "app_scaling_target_value" {
+  description = "앱 증설 기준 목표값. 단위는 app_scaling_metric을 따릅니다."
+  type        = number
+  default     = 600
+
+  validation {
+    condition     = var.app_scaling_target_value > 0
+    error_message = "app_scaling_target_value는 0보다 커야 합니다."
   }
 }
 
